@@ -1,0 +1,2963 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>ムーンズハンドレッド | Moons Hundred 3D</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Three.js r128 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700;900&family=Orbitron:wght@700;900&display=swap" rel="stylesheet">
+    <style>
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none;
+        }
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #090d16;
+            font-family: 'Noto Sans JP', sans-serif;
+            color: #f8fafc;
+        }
+        #game-container {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+            overflow: hidden;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+        .font-display {
+            font-family: 'Orbitron', 'Noto Sans JP', sans-serif;
+        }
+        .glass-panel {
+            background: rgba(15, 23, 42, 0.78);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            border: 1px solid rgba(148, 163, 184, 0.25);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45);
+        }
+        .game-btn {
+            transition: transform 0.12s ease, box-shadow 0.15s ease, filter 0.15s ease;
+            box-shadow: 0 4px 0 rgba(0, 0, 0, 0.45), 0 6px 14px rgba(0, 0, 0, 0.35);
+        }
+        .game-btn:hover:not(:disabled) {
+            filter: brightness(1.12);
+            transform: translateY(-1px);
+        }
+        .game-btn:active:not(:disabled) {
+            transform: translateY(2px);
+            box-shadow: 0 1px 0 rgba(0, 0, 0, 0.5);
+        }
+        .game-btn:disabled {
+            opacity: 0.45;
+            cursor: not-allowed;
+            filter: grayscale(0.5);
+        }
+        .boss-bar-glow-purple {
+            box-shadow: 0 0 18px rgba(168, 85, 247, 0.7);
+        }
+        .boss-bar-glow-red {
+            box-shadow: 0 0 18px rgba(239, 68, 68, 0.75);
+        }
+        @keyframes pulseSlow {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.65; }
+        }
+        .animate-pulse-slow {
+            animation: pulseSlow 2s infinite;
+        }
+        @keyframes toastSlide {
+            0% { opacity: 0; transform: translate(-50%, -14px); }
+            15% { opacity: 1; transform: translate(-50%, 0); }
+            85% { opacity: 1; transform: translate(-50%, 0); }
+            100% { opacity: 0; transform: translate(-50%, -10px); }
+        }
+        .toast-item {
+            animation: toastSlide 3.2s ease forwards;
+        }
+        /* Custom scrollbar for ally list */
+        .custom-scroll::-webkit-scrollbar {
+            width: 6px;
+        }
+        .custom-scroll::-webkit-scrollbar-track {
+            background: rgba(15, 23, 42, 0.5);
+            border-radius: 4px;
+        }
+        .custom-scroll::-webkit-scrollbar-thumb {
+            background: rgba(148, 163, 184, 0.45);
+            border-radius: 4px;
+        }
+        /* Virtual Joystick */
+        #joystick-zone {
+            position: absolute;
+            bottom: 112px;
+            left: 18px;
+            width: 116px;
+            height: 116px;
+            border-radius: 9999px;
+            background: rgba(15, 23, 42, 0.45);
+            border: 2px solid rgba(255, 255, 255, 0.25);
+            display: none;
+            z-index: 25;
+        }
+        #joystick-knob {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 48px;
+            height: 48px;
+            margin-left: -24px;
+            margin-top: -24px;
+            border-radius: 9999px;
+            background: radial-gradient(circle at 35% 35%, #60a5fa, #2563eb);
+            border: 2px solid rgba(255, 255, 255, 0.7);
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+            pointer-events: none;
+        }
+        @media (pointer: coarse), (max-width: 768px) {
+            #joystick-zone.active-mobile {
+                display: block;
+            }
+        }
+        /* Hit Vignette */
+        #damage-vignette {
+            pointer-events: none;
+            position: absolute;
+            inset: 0;
+            background: radial-gradient(circle, transparent 55%, rgba(220, 38, 38, 0.55) 100%);
+            opacity: 0;
+            transition: opacity 0.25s ease;
+            z-index: 15;
+        }
+    </style>
+</head>
+<body>
+<div id="game-container">
+    <!-- 3D Canvas -->
+    <canvas id="game-canvas"></canvas>
+
+    <!-- Damage Red Vignette -->
+    <div id="damage-vignette"></div>
+
+    <!-- Floating Toast Notifications -->
+    <div id="toast-container" class="pointer-events-none fixed top-20 left-1/2 z-50 flex flex-col items-center gap-2 w-full max-w-md px-4"></div>
+
+    <!-- ========================================== -->
+    <!-- IN-GAME HUD                                -->
+    <!-- ========================================== -->
+    <div id="hud" class="hidden pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-2 sm:p-4">
+        <!-- TOP ROW -->
+        <div class="flex flex-wrap items-start justify-between gap-2">
+            <!-- Top-Left: Day, Phase & Base Status -->
+            <div class="glass-panel pointer-events-auto rounded-2xl px-3 py-2 sm:px-4 sm:py-2.5 flex flex-col gap-1.5 min-w-[185px] sm:min-w-[235px]">
+                <div class="flex items-center justify-between gap-3">
+                    <div class="flex items-baseline gap-1">
+                        <span id="hud-day" class="font-display text-xl sm:text-2xl font-black text-amber-300">1</span>
+                        <span class="text-xs sm:text-sm text-slate-300 font-bold">/ 100日目</span>
+                    </div>
+                    <span id="hud-phase" class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-sky-500/25 text-sky-200 border border-sky-400/40">
+                        ☀️ 昼
+                    </span>
+                </div>
+                <!-- Time Progress Bar -->
+                <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden border border-slate-700">
+                    <div id="hud-time-bar" class="h-full bg-gradient-to-r from-amber-400 to-sky-400 transition-all duration-150" style="width: 0%"></div>
+                </div>
+                <div class="flex items-center justify-between text-[11px] sm:text-xs text-slate-300">
+                    <span id="hud-base-name" class="font-bold text-orange-300">🔥 たき火 (Lv.1)</span>
+                    <div class="flex gap-1.5">
+                        <span id="badge-tent" class="hidden px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">⛺テント</span>
+                        <span id="badge-hospital" class="hidden px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-400/30">🏥病院</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Top-Center: Day 100 Boss Bars -->
+            <div id="boss-hud" class="hidden pointer-events-none flex-1 max-w-xl mx-auto flex flex-col gap-2 px-2">
+                <div class="text-center text-xs sm:text-sm font-black tracking-widest text-red-400 drop-shadow animate-pulse">
+                    ⚠️ 最終決戦 100日目 - 2大ボス出現 ⚠️
+                </div>
+                <!-- Boss 1: クナリナーズ -->
+                <div id="boss-kunarinaazu-box" class="glass-panel rounded-xl px-3 py-1.5 border-purple-500/50">
+                    <div class="flex justify-between text-xs font-bold mb-1">
+                        <span class="text-purple-300">👿 クナリナーズ</span>
+                        <span id="boss-kunarinaazu-hp-text" class="text-purple-200 font-display">1800 / 1800</span>
+                    </div>
+                    <div class="w-full h-3 bg-slate-900 rounded-full overflow-hidden border border-purple-500/40">
+                        <div id="boss-kunarinaazu-bar" class="h-full bg-gradient-to-r from-purple-700 via-fuchsia-500 to-purple-300 boss-bar-glow-purple transition-all duration-150" style="width: 100%"></div>
+                    </div>
+                </div>
+                <!-- Boss 2: カガジオス -->
+                <div id="boss-kagajiosu-box" class="glass-panel rounded-xl px-3 py-1.5 border-red-500/50">
+                    <div class="flex justify-between text-xs font-bold mb-1">
+                        <span class="text-amber-300">🔥 カガジオス</span>
+                        <span id="boss-kagajiosu-hp-text" class="text-amber-200 font-display">1600 / 1600</span>
+                    </div>
+                    <div class="w-full h-3 bg-slate-900 rounded-full overflow-hidden border border-red-500/40">
+                        <div id="boss-kagajiosu-bar" class="h-full bg-gradient-to-r from-red-700 via-orange-500 to-amber-300 boss-bar-glow-red transition-all duration-150" style="width: 100%"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Top-Right: Team Status, Save, Audio, Help -->
+            <div class="pointer-events-auto flex flex-col items-end gap-1.5">
+                <div class="flex items-center gap-1.5">
+                    <button id="btn-allies-quick" class="glass-panel game-btn rounded-xl px-3 py-2 flex items-center gap-2 text-xs sm:text-sm font-bold hover:border-sky-400/60">
+                        <span>👥 <span id="hud-alive-count" class="text-emerald-300 font-display">20</span>/20人</span>
+                        <span id="hud-revive-alert" class="hidden px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] animate-bounce">要蘇生!</span>
+                    </button>
+                    <button id="btn-save" class="game-btn rounded-xl px-2.5 py-2 bg-gradient-to-b from-indigo-500 to-indigo-700 text-white text-xs sm:text-sm font-bold border border-indigo-400/40" title="現在の状態をセーブ">
+                        💾 <span class="hidden sm:inline">セーブ</span>
+                    </button>
+                    <button id="btn-mute" class="glass-panel game-btn rounded-xl px-2.5 py-2 text-sm" title="効果音 ON/OFF">
+                        🔊
+                    </button>
+                    <button id="btn-help" class="glass-panel game-btn rounded-xl px-2.5 py-2 text-sm font-bold" title="操作方法">
+                        ❓
+                    </button>
+                </div>
+                <!-- Subtle Debug / Fast-forward buttons -->
+                <div class="flex items-center gap-1.5 opacity-75 hover:opacity-100 transition-opacity">
+                    <button id="btn-next-day" class="rounded-lg px-2 py-1 bg-slate-900/75 hover:bg-slate-800 border border-slate-600/50 text-[10px] sm:text-xs text-slate-300 font-bold">
+                        ⏭ 次の日へ
+                    </button>
+                    <button id="btn-warp-99" class="rounded-lg px-2 py-1 bg-red-950/75 hover:bg-red-900 border border-red-500/40 text-[10px] sm:text-xs text-red-200 font-bold">
+                        ⚡ 99日目へワープ
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- BOTTOM ROW -->
+        <div class="flex items-end justify-between gap-2">
+            <!-- Bottom-Left: Player HP & Resources -->
+            <div class="glass-panel pointer-events-auto rounded-2xl p-2.5 sm:p-3.5 flex flex-col gap-2 w-[210px] sm:w-[290px]">
+                <!-- HP Bar -->
+                <div>
+                    <div class="flex justify-between items-center text-xs font-bold mb-1">
+                        <span class="flex items-center gap-1 text-rose-300">
+                            ❤️ プレイヤーHP
+                            <span id="hud-mount-badge" class="hidden px-1.5 py-0.2 rounded bg-amber-500/30 text-amber-200 text-[10px]">🐴乗馬中</span>
+                        </span>
+                        <span id="hud-hp-text" class="font-display text-white">100 / 100</span>
+                    </div>
+                    <div class="w-full h-3 bg-slate-900 rounded-full overflow-hidden border border-slate-700">
+                        <div id="hud-hp-bar" class="h-full bg-gradient-to-r from-rose-600 to-emerald-400 transition-all duration-150" style="width: 100%"></div>
+                    </div>
+                </div>
+                <!-- Resources Grid -->
+                <div class="grid grid-cols-4 gap-1.5 text-center">
+                    <div class="bg-slate-900/70 rounded-lg py-1 px-1 border border-slate-700/60" title="木材（木から採取）">
+                        <div class="text-xs sm:text-sm">🪵</div>
+                        <div id="res-wood" class="font-display text-xs sm:text-sm font-bold text-amber-200">0</div>
+                    </div>
+                    <div class="bg-slate-900/70 rounded-lg py-1 px-1 border border-slate-700/60" title="鉄（岩から採取）">
+                        <div class="text-xs sm:text-sm">⛏️</div>
+                        <div id="res-iron" class="font-display text-xs sm:text-sm font-bold text-slate-200">0</div>
+                    </div>
+                    <div class="bg-slate-900/70 rounded-lg py-1 px-1 border border-slate-700/60" title="羊毛（羊から獲得）">
+                        <div class="text-xs sm:text-sm">🧶</div>
+                        <div id="res-wool" class="font-display text-xs sm:text-sm font-bold text-white">0</div>
+                    </div>
+                    <button id="res-beef-btn" class="bg-slate-900/70 hover:bg-rose-900/60 rounded-lg py-1 px-1 border border-rose-500/40 transition-colors" title="牛肉（クリックまたはHキーで回復）">
+                        <div class="text-xs sm:text-sm">🥩</div>
+                        <div id="res-beef" class="font-display text-xs sm:text-sm font-bold text-rose-300">0</div>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Bottom-Center: Context Prompt (e.g. Near Horse) -->
+            <div id="context-prompt" class="hidden pointer-events-none mb-3 px-4 py-2 rounded-full glass-panel border-amber-400/60 text-amber-200 text-xs sm:text-sm font-bold shadow-lg">
+                🐴 [R / E] キーで乗馬する
+            </div>
+
+            <!-- Bottom-Right: Action Buttons -->
+            <div class="pointer-events-auto flex flex-wrap justify-end items-end gap-2">
+                <button id="btn-eat" class="game-btn rounded-2xl px-3 py-2.5 sm:px-3.5 sm:py-3 bg-gradient-to-b from-rose-500 to-rose-700 border border-rose-300/40 text-white font-bold text-xs sm:text-sm flex flex-col items-center min-w-[58px]">
+                    <span class="text-base sm:text-lg leading-none">🥩</span>
+                    <span class="mt-0.5 text-[10px] sm:text-xs">回復 [H]</span>
+                </button>
+                <button id="btn-mount" class="game-btn rounded-2xl px-3 py-2.5 sm:px-3.5 sm:py-3 bg-gradient-to-b from-amber-500 to-amber-700 border border-amber-300/40 text-white font-bold text-xs sm:text-sm flex flex-col items-center min-w-[58px]">
+                    <span class="text-base sm:text-lg leading-none">🐴</span>
+                    <span id="btn-mount-label" class="mt-0.5 text-[10px] sm:text-xs">乗馬 [R]</span>
+                </button>
+                <button id="btn-build" class="game-btn rounded-2xl px-3 py-2.5 sm:px-4 sm:py-3 bg-gradient-to-b from-emerald-500 to-emerald-700 border border-emerald-300/40 text-white font-bold text-xs sm:text-sm flex flex-col items-center min-w-[68px]">
+                    <span class="text-base sm:text-lg leading-none">🏗️</span>
+                    <span class="mt-0.5 text-[10px] sm:text-xs">建築・病院</span>
+                </button>
+                <button id="btn-attack" class="game-btn rounded-2xl px-4 py-3 sm:px-5 sm:py-3.5 bg-gradient-to-b from-sky-500 to-blue-700 border border-sky-300/50 text-white font-black text-xs sm:text-sm flex flex-col items-center min-w-[74px]">
+                    <span class="text-lg sm:text-xl leading-none">⚔️</span>
+                    <span class="mt-0.5 text-[10px] sm:text-xs">攻撃/採取</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Mobile Virtual Joystick -->
+    <div id="joystick-zone">
+        <div id="joystick-knob"></div>
+    </div>
+
+    <!-- ========================================== -->
+    <!-- TITLE SCREEN MODAL                         -->
+    <!-- ========================================== -->
+    <div id="title-modal" class="fixed inset-0 z-40 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md">
+        <div class="glass-panel rounded-3xl max-w-lg w-full p-6 sm:p-8 text-center border-indigo-400/30 shadow-2xl">
+            <div class="inline-block px-3 py-1 rounded-full bg-indigo-500/20 border border-indigo-400/40 text-indigo-300 text-xs font-bold tracking-widest mb-3">
+                3D SURVIVAL & BASE DEFENSE
+            </div>
+            <h1 class="text-3xl sm:text-5xl font-black tracking-tight bg-gradient-to-r from-amber-200 via-sky-200 to-purple-300 bg-clip-text text-transparent mb-2">
+                ムーンズハンドレッド
+            </h1>
+            <p class="text-xs sm:text-sm text-slate-300 mb-5 leading-relaxed">
+                仲間19人との<strong class="text-amber-300">20人チーム</strong>で100日間生き抜け！<br>
+                昼に資源を集めて「たき火→木の家→鉄の家」へ進化させ、<br>
+                100日目に現れる2大ボス<strong class="text-purple-300">「クナリナーズ」</strong>と<strong class="text-red-400">「カガジオス」</strong>を倒せ！
+            </p>
+            <div class="grid grid-cols-2 gap-2 text-left text-xs bg-slate-900/70 rounded-2xl p-3.5 mb-6 border border-slate-700/60 text-slate-300">
+                <div>🪵 <strong>昼：</strong>採取・建築・動物(羊90%/牛18%/馬98%)</div>
+                <div>🧟 <strong>夜：</strong>ゾンビ＆弓矢の男から防衛</div>
+                <div>🏥 <strong>病院：</strong>倒れた仲間を7日以内に蘇生</div>
+                <div>🐴 <strong>乗馬：</strong>馬に乗って高速移動！</div>
+            </div>
+            <div class="flex flex-col sm:flex-row gap-3 justify-center">
+                <button id="btn-new-game" class="game-btn flex-1 rounded-2xl py-3.5 px-6 bg-gradient-to-r from-amber-500 to-orange-600 text-white font-black text-base border border-amber-300/50">
+                    ⚔️ はじめから開始
+                </button>
+                <button id="btn-continue-game" class="hidden game-btn flex-1 rounded-2xl py-3.5 px-6 bg-gradient-to-r from-indigo-500 to-purple-600 text-white font-black text-base border border-indigo-300/50">
+                    💾 つづきから (<span id="save-day-preview">1</span>日目)
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================== -->
+    <!-- BUILD & ALLIES MODAL                       -->
+    <!-- ========================================== -->
+    <div id="build-modal" class="hidden fixed inset-0 z-40 flex items-center justify-center p-3 sm:p-4 bg-slate-950/70 backdrop-blur-sm">
+        <div class="glass-panel rounded-3xl max-w-2xl w-full max-h-[88vh] flex flex-col overflow-hidden border-slate-600/50">
+            <!-- Header -->
+            <div class="flex items-center justify-between px-5 py-4 border-b border-slate-700/70 bg-slate-900/60">
+                <div class="flex gap-2">
+                    <button id="tab-build" class="px-4 py-1.5 rounded-xl text-sm font-bold bg-emerald-600 text-white transition-colors">
+                        🏗️ 拠点進化・建築
+                    </button>
+                    <button id="tab-allies" class="px-4 py-1.5 rounded-xl text-sm font-bold bg-slate-800 text-slate-300 hover:text-white transition-colors">
+                        🏥 仲間管理・蘇生 (<span id="modal-alive-count">20</span>/20)
+                    </button>
+                </div>
+                <button id="btn-close-build" class="w-8 h-8 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold flex items-center justify-center">
+                    ✕
+                </button>
+            </div>
+
+            <!-- Content -->
+            <div class="p-4 sm:p-5 overflow-y-auto custom-scroll flex-1">
+                <!-- TAB 1: BUILD -->
+                <div id="panel-build" class="space-y-3">
+                    <!-- Base Evolution Card -->
+                    <div class="rounded-2xl bg-slate-900/75 border border-amber-500/30 p-4">
+                        <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                            <div>
+                                <span class="text-xs font-bold text-amber-400 uppercase tracking-wider">拠点の進化</span>
+                                <h3 id="upgrade-title" class="text-lg font-black text-white">🏠 木の家へ進化</h3>
+                            </div>
+                            <button id="btn-upgrade-base" class="game-btn rounded-xl px-4 py-2 bg-gradient-to-r from-amber-500 to-orange-600 text-white font-bold text-sm">
+                                進化させる
+                            </button>
+                        </div>
+                        <p id="upgrade-desc" class="text-xs text-slate-300 mb-2">
+                            たき火から木造の家へ進化！拠点の回復力アップ＆仲間の最大HP・攻撃力が上昇します。
+                        </p>
+                        <div id="upgrade-cost" class="text-xs font-bold text-amber-200">必要資源: 🪵 木材 15</div>
+                    </div>
+
+                    <!-- Tent Card -->
+                    <div class="rounded-2xl bg-slate-900/75 border border-emerald-500/30 p-4">
+                        <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                            <div>
+                                <span class="text-xs font-bold text-emerald-400">追加建築</span>
+                                <h3 class="text-lg font-black text-white">⛺ テント</h3>
+                            </div>
+                            <button id="btn-build-tent" class="game-btn rounded-xl px-4 py-2 bg-gradient-to-r from-emerald-500 to-teal-600 text-white font-bold text-sm">
+                                建設する
+                            </button>
+                        </div>
+                        <p class="text-xs text-slate-300 mb-2">
+                            羊毛と木材でテントを建設！プレイヤーの最大HPが+25され、拠点付近での回復速度が大幅アップします。
+                        </p>
+                        <div class="text-xs font-bold text-emerald-200">必要資源: 🪵 木材 8 / 🧶 羊毛 5</div>
+                    </div>
+
+                    <!-- Hospital Card -->
+                    <div class="rounded-2xl bg-slate-900/75 border border-rose-500/30 p-4">
+                        <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                            <div>
+                                <span class="text-xs font-bold text-rose-400">重要施設</span>
+                                <h3 class="text-lg font-black text-white">🏥 病院</h3>
+                            </div>
+                            <button id="btn-build-hospital" class="game-btn rounded-xl px-4 py-2 bg-gradient-to-r from-rose-500 to-pink-600 text-white font-bold text-sm">
+                                建設する
+                            </button>
+                        </div>
+                        <p class="text-xs text-slate-300 mb-2">
+                            倒れてしまった仲間を<strong class="text-rose-300">「死んでから7日間（一週間）以内」</strong>であれば蘇生して助けられます！
+                        </p>
+                        <div class="text-xs font-bold text-rose-200">必要資源: 🪵 木材 15 / ⛏️ 鉄 10 / 🧶 羊毛 5</div>
+                    </div>
+                </div>
+
+                <!-- TAB 2: ALLIES & HOSPITAL REVIVAL -->
+                <div id="panel-allies" class="hidden space-y-3">
+                    <div id="hospital-status-banner" class="rounded-xl p-3 text-xs font-bold bg-slate-800/80 border border-slate-600/50 text-slate-200">
+                        🏥 病院を建設すると、倒れた仲間を7日以内に蘇生できます。
+                    </div>
+                    <div id="allies-list" class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <!-- Dynamically populated -->
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================== -->
+    <!-- HELP / CONTROLS MODAL                      -->
+    <!-- ========================================== -->
+    <div id="help-modal" class="hidden fixed inset-0 z-40 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm">
+        <div class="glass-panel rounded-3xl max-w-md w-full p-5 sm:p-6 border-slate-600/50">
+            <div class="flex justify-between items-center mb-4">
+                <h2 class="text-xl font-black text-sky-300">📖 操作方法・ルール</h2>
+                <button id="btn-close-help" class="w-8 h-8 rounded-full bg-slate-800 hover:bg-slate-700 font-bold">✕</button>
+            </div>
+            <ul class="space-y-2 text-xs sm:text-sm text-slate-200 mb-5">
+                <li>🕹️ <strong>移動：</strong>WASD / 矢印キー（スマホは左下のスティック）</li>
+                <li>🎥 <strong>カメラ回転：</strong>画面ドラッグ または Q / E キー</li>
+                <li>⚔️ <strong>攻撃 / 採取：</strong>スペースキー / 左クリック / 攻撃ボタン</li>
+                <li>🐴 <strong>乗馬 / 降馬：</strong>馬の近くで R キー（または E / 乗馬ボタン）</li>
+                <li>🥩 <strong>HP回復：</strong>H キー / 回復ボタン（牛肉を消費）</li>
+                <li>🏗️ <strong>建築・蘇生：</strong>B キー / 建築・病院ボタン</li>
+                <li>🏥 <strong>蘇生ルール：</strong>仲間が倒れても<strong>7日以内</strong>に病院から蘇生可能！7日を過ぎると完全離脱になります。</li>
+            </ul>
+            <button id="btn-close-help-ok" class="game-btn w-full rounded-xl py-2.5 bg-sky-600 text-white font-bold">
+                閉じる
+            </button>
+        </div>
+    </div>
+
+    <!-- ========================================== -->
+    <!-- GAME OVER / VICTORY MODAL                  -->
+    <!-- ========================================== -->
+    <div id="end-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md">
+        <div class="glass-panel rounded-3xl max-w-md w-full p-6 sm:p-8 text-center border-slate-500/40">
+            <div id="end-icon" class="text-5xl mb-3">🏆</div>
+            <h2 id="end-title" class="text-3xl font-black mb-2 text-amber-300">完全勝利！</h2>
+            <p id="end-desc" class="text-sm text-slate-300 mb-5 leading-relaxed">
+                100日目の死闘を制し、クナリナーズとカガジオスを撃破しました！
+            </p>
+            <div id="end-stats" class="bg-slate-900/75 rounded-2xl p-4 mb-6 text-xs sm:text-sm space-y-1.5 text-left border border-slate-700/60">
+                <div>到達日数：<span id="stat-day" class="font-bold text-amber-300">100日目</span></div>
+                <div>生存チーム人数：<span id="stat-alive" class="font-bold text-emerald-300">20 / 20人</span></div>
+                <div>撃破した敵の数：<span id="stat-kills" class="font-bold text-sky-300">0体</span></div>
+            </div>
+            <div class="flex flex-col sm:flex-row gap-3">
+                <button id="btn-end-reload" class="game-btn flex-1 rounded-xl py-3 bg-indigo-600 text-white font-bold text-sm">
+                    💾 セーブから再開
+                </button>
+                <button id="btn-end-new" class="game-btn flex-1 rounded-xl py-3 bg-gradient-to-r from-amber-500 to-orange-600 text-white font-bold text-sm">
+                    🔄 最初から遊ぶ
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+/**
+ * ============================================================================
+ * ムーンズハンドレッド (Moons Hundred) - 3D Action Survival & Base Defense
+ * ============================================================================
+ * Single-file Three.js game implementing all specifications:
+ * - 100-day survival leading to Day 100 dual-boss battle (Kunarinaazu & Kagajiosu)
+ * - 20-person team (Player + 19 AI allies)
+ * - Base evolution: Campfire -> Wooden House -> Iron House
+ * - Additional buildings: Tent (Wool + Wood) & Hospital (Revive dead allies within 7 days)
+ * - Daytime animal spawn rates: Sheep 90%, Cow 18%, Horse 98% (rideable!)
+ * - Nighttime enemies: Zombies & Archers (ranged arrows)
+ * - LocalStorage Save/Load & Web Audio API synthesized sound effects
+ */
+
+(function () {
+    'use strict';
+
+    // ========================================================================
+    // 1. CONSTANTS & CONFIGURATION
+    // ========================================================================
+    const SAVE_KEY = 'moons_hundred_save_v1';
+    const WORLD_RADIUS = 58;
+    const DAY_DURATION = 25;    // Seconds for Daytime
+    const NIGHT_DURATION = 20;  // Seconds for Nighttime
+    const TOTAL_DAYS = 100;
+
+    const ALLY_NAMES = [
+        'レン', 'ユイ', 'カイト', 'ハル', 'ソラ',
+        'ミオ', 'リク', 'アオイ', 'タクミ', 'サクラ',
+        'ユウト', 'ヒナ', 'ソウタ', 'メイ', 'コウキ',
+        'リン', 'ダイキ', 'ナナ', 'ケンジ'
+    ];
+
+    const BASE_CONFIG = [
+        { name: '🔥 たき火 (Lv.1)', regen: 1.5, allyHp: 65, allyAtk: 9, playerAtk: 26, playerMaxHpBonus: 0 },
+        { name: '🏠 木の家 (Lv.2)', regen: 4.0, allyHp: 95, allyAtk: 14, playerAtk: 36, playerMaxHpBonus: 20 },
+        { name: '🏰 鉄の家 (Lv.3)', regen: 8.0, allyHp: 140, allyAtk: 22, playerAtk: 52, playerMaxHpBonus: 50 }
+    ];
+
+    // ========================================================================
+    // 2. SOUND ENGINE (Web Audio API Procedural SFX)
+    // ========================================================================
+    class SoundManager {
+        constructor() {
+            this.ctx = null;
+            this.muted = false;
+        }
+        init() {
+            if (!this.ctx) {
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                if (AudioCtx) this.ctx = new AudioCtx();
+            }
+            if (this.ctx && this.ctx.state === 'suspended') {
+                this.ctx.resume().catch(() => {});
+            }
+        }
+        playTone(freq, endFreq, duration, type = 'sine', vol = 0.15) {
+            if (this.muted || !this.ctx) return;
+            try {
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = type;
+                osc.frequency.setValueAtTime(freq, now);
+                osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), now + duration);
+                gain.gain.setValueAtTime(vol, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + duration);
+            } catch (e) {}
+        }
+        swing() { this.playTone(320, 110, 0.12, 'triangle', 0.12); }
+        chop() { this.playTone(180, 75, 0.1, 'square', 0.12); }
+        mine() { this.playTone(540, 260, 0.11, 'sawtooth', 0.09); }
+        hit() { this.playTone(150, 55, 0.12, 'sawtooth', 0.14); }
+        hurt() { this.playTone(130, 45, 0.22, 'sawtooth', 0.18); }
+        arrow() { this.playTone(620, 280, 0.12, 'triangle', 0.08); }
+        heal() {
+            this.playTone(440, 660, 0.16, 'sine', 0.14);
+            setTimeout(() => this.playTone(660, 880, 0.18, 'sine', 0.14), 100);
+        }
+        build() {
+            this.playTone(260, 390, 0.14, 'triangle', 0.15);
+            setTimeout(() => this.playTone(390, 520, 0.2, 'triangle', 0.15), 110);
+        }
+        revive() {
+            this.playTone(523, 659, 0.15, 'sine', 0.14);
+            setTimeout(() => this.playTone(659, 784, 0.15, 'sine', 0.14), 110);
+            setTimeout(() => this.playTone(784, 1046, 0.28, 'sine', 0.16), 220);
+        }
+        bossRoar() {
+            this.playTone(110, 42, 0.75, 'sawtooth', 0.22);
+            setTimeout(() => this.playTone(85, 35, 0.65, 'square', 0.16), 150);
+        }
+        victory() {
+            [523, 659, 784, 1046].forEach((f, i) => {
+                setTimeout(() => this.playTone(f, f * 1.02, 0.28, 'triangle', 0.16), i * 140);
+            });
+        }
+    }
+    const sfx = new SoundManager();
+
+    // ========================================================================
+    // 3. GAME STATE
+    // ========================================================================
+    const state = {
+        running: false,
+        paused: false,
+        gameOver: false,
+        victory: false,
+        day: 1,
+        isNight: false,
+        phaseTimer: 0,
+        resources: { wood: 0, iron: 0, wool: 0, beef: 1 },
+        baseLevel: 0, // 0: たき火, 1: 木の家, 2: 鉄の家
+        hasTent: false,
+        hasHospital: false,
+        kills: 0,
+        player: {
+            hp: 100,
+            maxHp: 100,
+            x: 0,
+            z: 8,
+            rotY: 0,
+            attackCooldown: 0,
+            swingAnim: 0,
+            mountedHorse: null,
+            invulnTimer: 0
+        },
+        allies: [],      // 19 ally objects
+        animals: [],     // Sheep, Cow, Horse
+        enemies: [],     // Zombies, Archers
+        bosses: [],      // Kunarinaazu, Kagajiosu (Day 100)
+        projectiles: [], // Arrows, Boss fireballs
+        shockwaves: [],  // Boss shockwave rings
+        nodes: [],       // Trees & Iron Rocks
+        particles: [],   // Hit & harvest bursts
+        day100Started: false
+    };
+
+    // Input state
+    const keys = {};
+    const joystick = { active: false, dx: 0, dy: 0 };
+    const cameraCtrl = {
+        yaw: 0,
+        pitch: 0.48,
+        distance: 15,
+        isDragging: false,
+        dragMoved: false,
+        lastX: 0,
+        lastY: 0
+    };
+
+    // ========================================================================
+    // 4. THREE.JS SCENE SETUP
+    // ========================================================================
+    let scene, camera, renderer, clock;
+    let ambientLight, sunLight, baseFireLight;
+    let sunMesh, moonMesh, starField;
+    let playerMesh, swordPivot;
+    let baseGroup, campfireFlames = [], tentGroup, hospitalGroup;
+    let slashMesh;
+
+    function createGrassTexture() {
+        const c = document.createElement('canvas');
+        c.width = 256;
+        c.height = 256;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#3b6e38';
+        ctx.fillRect(0, 0, 256, 256);
+        for (let i = 0; i < 1400; i++) {
+            const x = Math.random() * 256;
+            const y = Math.random() * 256;
+            const shade = Math.random() > 0.5 ? '#488243' : '#2f5c2d';
+            ctx.fillStyle = shade;
+            ctx.fillRect(x, y, 3, 3);
+        }
+        const tex = new THREE.CanvasTexture(c);
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.wrapT = THREE.RepeatWrapping;
+        tex.repeat.set(22, 22);
+        return tex;
+    }
+
+    function initThree() {
+        const canvas = document.getElementById('game-canvas');
+        scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x6ec6ff);
+        scene.fog = new THREE.FogExp2(0x6ec6ff, 0.011);
+
+        camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.1, 220);
+
+        renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+        clock = new THREE.Clock();
+
+        // Lights
+        ambientLight = new THREE.HemisphereLight(0xcceeff, 0x3b5c34, 0.85);
+        scene.add(ambientLight);
+
+        sunLight = new THREE.DirectionalLight(0xfff5d6, 1.15);
+        sunLight.position.set(35, 55, 25);
+        sunLight.castShadow = true;
+        sunLight.shadow.mapSize.width = 1024;
+        sunLight.shadow.mapSize.height = 1024;
+        sunLight.shadow.camera.near = 5;
+        sunLight.shadow.camera.far = 140;
+        const d = 48;
+        sunLight.shadow.camera.left = -d;
+        sunLight.shadow.camera.right = d;
+        sunLight.shadow.camera.top = d;
+        sunLight.shadow.camera.bottom = -d;
+        scene.add(sunLight);
+
+        // Celestial bodies (Sun, Moon, Stars)
+        sunMesh = new THREE.Mesh(
+            new THREE.SphereGeometry(4.5, 16, 16),
+            new THREE.MeshBasicMaterial({ color: 0xffe478 })
+        );
+        scene.add(sunMesh);
+
+        moonMesh = new THREE.Mesh(
+            new THREE.SphereGeometry(3.8, 16, 16),
+            new THREE.MeshBasicMaterial({ color: 0xe2e8f0 })
+        );
+        scene.add(moonMesh);
+
+        // Starfield
+        const starGeo = new THREE.BufferGeometry();
+        const starPos = [];
+        for (let i = 0; i < 320; i++) {
+            const theta = Math.random() * Math.PI * 2;
+            const phi = Math.random() * Math.PI * 0.45;
+            const r = 115;
+            starPos.push(
+                r * Math.sin(phi) * Math.cos(theta),
+                r * Math.cos(phi) + 5,
+                r * Math.sin(phi) * Math.sin(theta)
+            );
+        }
+        starGeo.setAttribute('position', new THREE.Float32BufferAttribute(starPos, 3));
+        starField = new THREE.Points(
+            starGeo,
+            new THREE.PointsMaterial({ color: 0xffffff, size: 0.9, transparent: true, opacity: 0 })
+        );
+        scene.add(starField);
+
+        // Ground
+        const ground = new THREE.Mesh(
+            new THREE.CircleGeometry(WORLD_RADIUS + 14, 48),
+            new THREE.MeshLambertMaterial({ map: createGrassTexture() })
+        );
+        ground.rotation.x = -Math.PI / 2;
+        ground.receiveShadow = true;
+        scene.add(ground);
+
+        // Base Clearing (Dirt Circle)
+        const clearing = new THREE.Mesh(
+            new THREE.CircleGeometry(11.5, 32),
+            new THREE.MeshLambertMaterial({ color: 0x8b7355 })
+        );
+        clearing.rotation.x = -Math.PI / 2;
+        clearing.position.y = 0.02;
+        clearing.receiveShadow = true;
+        scene.add(clearing);
+
+        // World Border Ring (Low mountains / rocks around perimeter)
+        const borderGroup = new THREE.Group();
+        const rockMat = new THREE.MeshLambertMaterial({ color: 0x475569 });
+        for (let i = 0; i < 40; i++) {
+            const angle = (i / 40) * Math.PI * 2;
+            const dist = WORLD_RADIUS + 4 + Math.random() * 4;
+            const h = 4 + Math.random() * 6;
+            const m = new THREE.Mesh(new THREE.ConeGeometry(4 + Math.random() * 3, h, 5), rockMat);
+            m.position.set(Math.cos(angle) * dist, h / 2 - 0.5, Math.sin(angle) * dist);
+            m.rotation.y = Math.random() * Math.PI;
+            borderGroup.add(m);
+        }
+        scene.add(borderGroup);
+
+        // Base Fire Point Light
+        baseFireLight = new THREE.PointLight(0xff8c32, 1.5, 22);
+        baseFireLight.position.set(0, 2.5, 0);
+        scene.add(baseFireLight);
+
+        // Base & Building Groups
+        baseGroup = new THREE.Group();
+        scene.add(baseGroup);
+        tentGroup = new THREE.Group();
+        scene.add(tentGroup);
+        hospitalGroup = new THREE.Group();
+        scene.add(hospitalGroup);
+
+        // Player Mesh
+        buildPlayerMesh();
+
+        // Resize Listener
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+    }
+
+    // ========================================================================
+    // 5. 3D MODEL BUILDERS (Voxel / Low-Poly Style)
+    // ========================================================================
+    function createHumanoid({
+        skin = 0xffdbac,
+        shirt = 0x3b82f6,
+        pants = 0x1e293b,
+        scale = 1,
+        hasSword = false,
+        hasBow = false,
+        hasHood = false,
+        isZombie = false,
+        isPlayer = false
+    }) {
+        const group = new THREE.Group();
+
+        const skinMat = new THREE.MeshLambertMaterial({ color: skin });
+        const shirtMat = new THREE.MeshLambertMaterial({ color: shirt });
+        const pantsMat = new THREE.MeshLambertMaterial({ color: pants });
+
+        // Legs
+        const legGeo = new THREE.BoxGeometry(0.32, 0.72, 0.32);
+        const legL = new THREE.Mesh(legGeo, pantsMat);
+        legL.position.set(-0.18, 0.36, 0);
+        legL.castShadow = true;
+        const legR = new THREE.Mesh(legGeo, pantsMat);
+        legR.position.set(0.18, 0.36, 0);
+        legR.castShadow = true;
+        group.add(legL, legR);
+
+        // Torso
+        const torso = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.85, 0.42), shirtMat);
+        torso.position.y = 1.12;
+        torso.castShadow = true;
+        group.add(torso);
+
+        // Head
+        const head = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.56, 0.56), skinMat);
+        head.position.y = 1.84;
+        head.castShadow = true;
+        group.add(head);
+
+        // Eyes
+        const eyeMat = new THREE.MeshBasicMaterial({ color: isZombie ? 0xef4444 : 0x0f172a });
+        const eyeL = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.05), eyeMat);
+        eyeL.position.set(-0.13, 1.88, 0.27);
+        const eyeR = eyeL.clone();
+        eyeR.position.x = 0.13;
+        group.add(eyeL, eyeR);
+
+        if (isPlayer) {
+            // Golden headband / crown accent
+            const band = new THREE.Mesh(
+                new THREE.BoxGeometry(0.6, 0.12, 0.6),
+                new THREE.MeshLambertMaterial({ color: 0xfbbf24 })
+            );
+            band.position.y = 2.04;
+            group.add(band);
+            // Cape
+            const cape = new THREE.Mesh(
+                new THREE.BoxGeometry(0.68, 0.9, 0.08),
+                new THREE.MeshLambertMaterial({ color: 0xdc2626 })
+            );
+            cape.position.set(0, 1.05, -0.25);
+            group.add(cape);
+        }
+
+        if (hasHood) {
+            const hoodMat = new THREE.MeshLambertMaterial({ color: 0x334155 });
+            const hood = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.62, 0.62), hoodMat);
+            hood.position.set(0, 1.88, -0.04);
+            group.add(hood);
+        }
+
+        // Arms
+        const armGeo = new THREE.BoxGeometry(0.26, 0.72, 0.26);
+        const armL = new THREE.Mesh(armGeo, shirtMat);
+        armL.position.set(-0.5, 1.15, 0);
+        armL.castShadow = true;
+        const armR = new THREE.Mesh(armGeo, shirtMat);
+        armR.position.set(0.5, 1.15, 0);
+        armR.castShadow = true;
+
+        if (isZombie) {
+            armL.rotation.x = -Math.PI * 0.45;
+            armR.rotation.x = -Math.PI * 0.45;
+            armL.position.z = 0.25;
+            armR.position.z = 0.25;
+        }
+        group.add(armL, armR);
+
+        // Weapon Pivot
+        const weaponPivot = new THREE.Group();
+        weaponPivot.position.set(0.52, 1.15, 0.22);
+        group.add(weaponPivot);
+
+        if (hasSword) {
+            const blade = new THREE.Mesh(
+                new THREE.BoxGeometry(0.12, 1.15, 0.18),
+                new THREE.MeshLambertMaterial({ color: isPlayer ? 0x38bdf8 : 0xe2e8f0, emissive: isPlayer ? 0x0284c7 : 0x000000 })
+            );
+            blade.position.set(0, 0.45, 0.35);
+            blade.rotation.x = Math.PI * 0.35;
+            const hilt = new THREE.Mesh(
+                new THREE.BoxGeometry(0.36, 0.1, 0.12),
+                new THREE.MeshLambertMaterial({ color: 0xf59e0b })
+            );
+            hilt.position.set(0, 0.08, 0.12);
+            weaponPivot.add(blade, hilt);
+        }
+
+        if (hasBow) {
+            const bow = new THREE.Mesh(
+                new THREE.TorusGeometry(0.45, 0.05, 6, 12, Math.PI),
+                new THREE.MeshLambertMaterial({ color: 0x92400e })
+            );
+            bow.rotation.z = -Math.PI / 2;
+            bow.rotation.y = Math.PI / 2;
+            bow.position.set(0, 0, 0.35);
+            weaponPivot.add(bow);
+        }
+
+        group.scale.setScalar(scale);
+        group.userData = { legL, legR, armL, armR, weaponPivot, animPhase: Math.random() * 6 };
+        return group;
+    }
+
+    function buildPlayerMesh() {
+        playerMesh = createHumanoid({
+            skin: 0xffdbac,
+            shirt: 0x2563eb,
+            pants: 0x1e293b,
+            scale: 1.05,
+            hasSword: true,
+            isPlayer: true
+        });
+        swordPivot = playerMesh.userData.weaponPivot;
+
+        // Slash Arc Visual Effect
+        slashMesh = new THREE.Mesh(
+            new THREE.RingGeometry(1.1, 2.7, 18, 1, -Math.PI * 0.4, Math.PI * 0.8),
+            new THREE.MeshBasicMaterial({
+                color: 0x7dd3fc,
+                side: THREE.DoubleSide,
+                transparent: true,
+                opacity: 0
+            })
+        );
+        slashMesh.rotation.x = -Math.PI / 2;
+        slashMesh.rotation.z = Math.PI / 2;
+        slashMesh.position.set(0, 1.2, 0.6);
+        playerMesh.add(slashMesh);
+
+        scene.add(playerMesh);
+    }
+
+    function createAnimalMesh(type) {
+        const g = new THREE.Group();
+        if (type === 'sheep') {
+            // Fluffy white sheep
+            const woolMat = new THREE.MeshLambertMaterial({ color: 0xf8fafc });
+            const darkMat = new THREE.MeshLambertMaterial({ color: 0x334155 });
+            const body = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.78, 1.25), woolMat);
+            body.position.y = 0.78;
+            body.castShadow = true;
+            const puff = new THREE.Mesh(new THREE.BoxGeometry(1.08, 0.62, 0.95), woolMat);
+            puff.position.y = 0.82;
+            const head = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.45, 0.55), darkMat);
+            head.position.set(0, 0.95, 0.78);
+            g.add(body, puff, head);
+            const legGeo = new THREE.BoxGeometry(0.18, 0.48, 0.18);
+            [[-0.3, -0.4], [0.3, -0.4], [-0.3, 0.4], [0.3, 0.4]].forEach(([x, z]) => {
+                const leg = new THREE.Mesh(legGeo, darkMat);
+                leg.position.set(x, 0.24, z);
+                g.add(leg);
+            });
+        } else if (type === 'cow') {
+            // Black & White Spotted Cow
+            const whiteMat = new THREE.MeshLambertMaterial({ color: 0xf1f5f9 });
+            const blackMat = new THREE.MeshLambertMaterial({ color: 0x1e293b });
+            const body = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.92, 1.65), whiteMat);
+            body.position.y = 0.95;
+            body.castShadow = true;
+            const spot1 = new THREE.Mesh(new THREE.BoxGeometry(1.09, 0.42, 0.52), blackMat);
+            spot1.position.set(0, 1.05, 0.25);
+            const spot2 = new THREE.Mesh(new THREE.BoxGeometry(1.09, 0.35, 0.45), blackMat);
+            spot2.position.set(0, 0.85, -0.45);
+            const head = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.58, 0.62), blackMat);
+            head.position.set(0, 1.15, 0.98);
+            const hornL = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.28, 0.1), whiteMat);
+            hornL.position.set(-0.3, 1.48, 0.95);
+            const hornR = hornL.clone();
+            hornR.position.x = 0.3;
+            g.add(body, spot1, spot2, head, hornL, hornR);
+            const legGeo = new THREE.BoxGeometry(0.22, 0.62, 0.22);
+            [[-0.35, -0.58], [0.35, -0.58], [-0.35, 0.58], [0.35, 0.58]].forEach(([x, z]) => {
+                const leg = new THREE.Mesh(legGeo, blackMat);
+                leg.position.set(x, 0.31, z);
+                g.add(leg);
+            });
+        } else if (type === 'horse') {
+            // Rideable Brown Horse
+            const brownMat = new THREE.MeshLambertMaterial({ color: 0x8b4513 });
+            const darkMat = new THREE.MeshLambertMaterial({ color: 0x3e1f0d });
+            const saddleMat = new THREE.MeshLambertMaterial({ color: 0xb91c1c });
+            const body = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.88, 1.85), brownMat);
+            body.position.y = 1.25;
+            body.castShadow = true;
+            const saddle = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.14, 0.72), saddleMat);
+            saddle.position.set(0, 1.72, 0.05);
+            const neck = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.85, 0.45), brownMat);
+            neck.position.set(0, 1.75, 0.82);
+            neck.rotation.x = 0.32;
+            const head = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.44, 0.78), brownMat);
+            head.position.set(0, 2.1, 1.15);
+            const mane = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.8, 0.22), darkMat);
+            mane.position.set(0, 1.85, 0.62);
+            mane.rotation.x = 0.32;
+            const tail = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.75, 0.18), darkMat);
+            tail.position.set(0, 1.05, -0.98);
+            tail.rotation.x = -0.25;
+            g.add(body, saddle, neck, head, mane, tail);
+            const legGeo = new THREE.BoxGeometry(0.22, 0.95, 0.22);
+            const legs = [];
+            [[-0.32, -0.68], [0.32, -0.68], [-0.32, 0.68], [0.32, 0.68]].forEach(([x, z]) => {
+                const leg = new THREE.Mesh(legGeo, darkMat);
+                leg.position.set(x, 0.48, z);
+                leg.castShadow = true;
+                g.add(leg);
+                legs.push(leg);
+            });
+            g.userData.legs = legs;
+        }
+        return g;
+    }
+
+    function createBossMesh(type) {
+        const g = new THREE.Group();
+        if (type === 'kunarinaazu') {
+            // クナリナーズ: Giant Purple & Black Demon Lord
+            const darkMat = new THREE.MeshLambertMaterial({ color: 0x1e1b2e });
+            const purpleMat = new THREE.MeshLambertMaterial({ color: 0x7e22ce, emissive: 0x3b0764 });
+            const glowMat = new THREE.MeshBasicMaterial({ color: 0xe879f9 });
+
+            const torso = new THREE.Mesh(new THREE.BoxGeometry(2.6, 3.0, 1.6), darkMat);
+            torso.position.y = 3.2;
+            torso.castShadow = true;
+            const chestCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.65), glowMat);
+            chestCore.position.set(0, 3.4, 0.85);
+            const head = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.5, 1.5), purpleMat);
+            head.position.y = 5.55;
+            head.castShadow = true;
+            // Horns
+            const hornGeo = new THREE.ConeGeometry(0.28, 1.4, 6);
+            const hornL = new THREE.Mesh(hornGeo, darkMat);
+            hornL.position.set(-0.75, 6.5, 0);
+            hornL.rotation.z = 0.45;
+            const hornR = hornL.clone();
+            hornR.position.x = 0.75;
+            hornR.rotation.z = -0.45;
+            // Glowing Eyes
+            const eyeL = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.18, 0.1), glowMat);
+            eyeL.position.set(-0.35, 5.65, 0.76);
+            const eyeR = eyeL.clone();
+            eyeR.position.x = 0.35;
+            // Legs & Arms
+            const legL = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.8, 0.9), darkMat);
+            legL.position.set(-0.7, 0.9, 0);
+            const legR = legL.clone();
+            legR.position.x = 0.7;
+            const armL = new THREE.Mesh(new THREE.BoxGeometry(0.85, 2.5, 0.85), purpleMat);
+            armL.position.set(-1.85, 3.2, 0);
+            const armR = armL.clone();
+            armR.position.x = 1.85;
+            // Giant Demon Greatsword
+            const sword = new THREE.Mesh(new THREE.BoxGeometry(0.35, 4.2, 0.55), glowMat);
+            sword.position.set(2.1, 2.8, 1.4);
+            sword.rotation.x = Math.PI * 0.32;
+
+            g.add(torso, chestCore, head, hornL, hornR, eyeL, eyeR, legL, legR, armL, armR, sword);
+        } else {
+            // カガジオス: Giant Fiery Red & Gold Armored Titan
+            const redMat = new THREE.MeshLambertMaterial({ color: 0xb91c1c, emissive: 0x450a0a });
+            const goldMat = new THREE.MeshLambertMaterial({ color: 0xf59e0b, emissive: 0x78350f });
+            const fireMat = new THREE.MeshBasicMaterial({ color: 0xfde047 });
+
+            const torso = new THREE.Mesh(new THREE.BoxGeometry(2.8, 2.9, 1.7), redMat);
+            torso.position.y = 3.1;
+            torso.castShadow = true;
+            const shoulderL = new THREE.Mesh(new THREE.BoxGeometry(1.3, 1.1, 1.4), goldMat);
+            shoulderL.position.set(-1.9, 4.3, 0);
+            const shoulderR = shoulderL.clone();
+            shoulderR.position.x = 1.9;
+            const head = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.45, 1.4), goldMat);
+            head.position.y = 5.35;
+            const crown = new THREE.Mesh(new THREE.ConeGeometry(0.95, 1.2, 5), fireMat);
+            crown.position.y = 6.55;
+            const core = new THREE.Mesh(new THREE.SphereGeometry(0.65, 10, 10), fireMat);
+            core.position.set(0, 3.2, 0.9);
+            const legL = new THREE.Mesh(new THREE.BoxGeometry(0.95, 1.7, 0.95), goldMat);
+            legL.position.set(-0.75, 0.85, 0);
+            const legR = legL.clone();
+            legR.position.x = 0.75;
+            const armL = new THREE.Mesh(new THREE.BoxGeometry(0.85, 2.3, 0.85), redMat);
+            armL.position.set(-1.95, 2.8, 0.2);
+            const armR = armL.clone();
+            armR.position.x = 1.95;
+
+            g.add(torso, shoulderL, shoulderR, head, crown, core, legL, legR, armL, armR);
+        }
+        return g;
+    }
+
+    function createTreeMesh() {
+        const g = new THREE.Group();
+        const trunk = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.32, 0.48, 2.8, 6),
+            new THREE.MeshLambertMaterial({ color: 0x6b4423 })
+        );
+        trunk.position.y = 1.4;
+        trunk.castShadow = true;
+        const leafMat = new THREE.MeshLambertMaterial({ color: 0x228b22 });
+        const leaves1 = new THREE.Mesh(new THREE.ConeGeometry(1.9, 3.1, 7), leafMat);
+        leaves1.position.y = 3.5;
+        leaves1.castShadow = true;
+        const leaves2 = new THREE.Mesh(new THREE.ConeGeometry(1.4, 2.4, 7), leafMat);
+        leaves2.position.y = 5.0;
+        leaves2.castShadow = true;
+        g.add(trunk, leaves1, leaves2);
+        return g;
+    }
+
+    function createIronRockMesh() {
+        const g = new THREE.Group();
+        const rock = new THREE.Mesh(
+            new THREE.DodecahedronGeometry(1.25, 0),
+            new THREE.MeshLambertMaterial({ color: 0x64748b })
+        );
+        rock.position.y = 0.9;
+        rock.castShadow = true;
+        g.add(rock);
+        // Gleaming iron ore veins
+        const oreMat = new THREE.MeshLambertMaterial({ color: 0xdbeafe, emissive: 0x1e3a5f });
+        for (let i = 0; i < 4; i++) {
+            const ore = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.35, 0.35), oreMat);
+            const a = (i / 4) * Math.PI * 2;
+            ore.position.set(Math.cos(a) * 0.92, 0.95 + (i % 2) * 0.35, Math.sin(a) * 0.92);
+            g.add(ore);
+        }
+        return g;
+    }
+
+    // ========================================================================
+    // 6. BASE & BUILDING RENDERING
+    // ========================================================================
+    function rebuildBaseVisuals() {
+        // Clear old base meshes
+        while (baseGroup.children.length > 0) baseGroup.remove(baseGroup.children[0]);
+        campfireFlames = [];
+
+        if (state.baseLevel === 0) {
+            // Level 0: たき火 (Campfire)
+            const stoneMat = new THREE.MeshLambertMaterial({ color: 0x64748b });
+            for (let i = 0; i < 9; i++) {
+                const a = (i / 9) * Math.PI * 2;
+                const stone = new THREE.Mesh(new THREE.DodecahedronGeometry(0.35), stoneMat);
+                stone.position.set(Math.cos(a) * 1.35, 0.22, Math.sin(a) * 1.35);
+                baseGroup.add(stone);
+            }
+            const logMat = new THREE.MeshLambertMaterial({ color: 0x5c3a21 });
+            for (let i = 0; i < 3; i++) {
+                const log = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 2.0, 6), logMat);
+                log.rotation.z = Math.PI / 2;
+                log.rotation.y = (i / 3) * Math.PI;
+                log.position.y = 0.22;
+                baseGroup.add(log);
+            }
+            const f1 = new THREE.Mesh(
+                new THREE.ConeGeometry(0.65, 1.7, 6),
+                new THREE.MeshBasicMaterial({ color: 0xff6b00 })
+            );
+            f1.position.y = 1.05;
+            const f2 = new THREE.Mesh(
+                new THREE.ConeGeometry(0.4, 1.25, 6),
+                new THREE.MeshBasicMaterial({ color: 0xfde047 })
+            );
+            f2.position.y = 0.9;
+            campfireFlames.push(f1, f2);
+            baseGroup.add(f1, f2);
+            baseFireLight.color.setHex(0xff8c32);
+            baseFireLight.intensity = 1.8;
+        } else if (state.baseLevel === 1) {
+            // Level 1: 木の家 (Wooden House)
+            const woodMat = new THREE.MeshLambertMaterial({ color: 0x9a6434 });
+            const roofMat = new THREE.MeshLambertMaterial({ color: 0x5c3317 });
+            const winMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+
+            const walls = new THREE.Mesh(new THREE.BoxGeometry(5.6, 3.6, 5.0), woodMat);
+            walls.position.y = 1.8;
+            walls.castShadow = true;
+            walls.receiveShadow = true;
+            const roof = new THREE.Mesh(new THREE.ConeGeometry(4.6, 2.6, 4), roofMat);
+            roof.position.y = 4.9;
+            roof.rotation.y = Math.PI / 4;
+            roof.castShadow = true;
+            const door = new THREE.Mesh(
+                new THREE.BoxGeometry(1.2, 2.1, 0.2),
+                new THREE.MeshLambertMaterial({ color: 0x451a03 })
+            );
+            door.position.set(0, 1.05, 2.52);
+            const winL = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.95, 0.2), winMat);
+            winL.position.set(-1.6, 2.1, 2.52);
+            const winR = winL.clone();
+            winR.position.x = 1.6;
+
+            baseGroup.add(walls, roof, door, winL, winR);
+            baseFireLight.color.setHex(0xffd27d);
+            baseFireLight.intensity = 2.1;
+        } else {
+            // Level 2: 鉄の家 (Iron Fortress)
+            const ironMat = new THREE.MeshLambertMaterial({ color: 0x475569 });
+            const darkIron = new THREE.MeshLambertMaterial({ color: 0x1e293b });
+            const glowMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+
+            const keep = new THREE.Mesh(new THREE.BoxGeometry(6.8, 4.8, 6.2), ironMat);
+            keep.position.y = 2.4;
+            keep.castShadow = true;
+            keep.receiveShadow = true;
+            baseGroup.add(keep);
+
+            // 4 Corner Turrets
+            [[-3.3, -3.0], [3.3, -3.0], [-3.3, 3.0], [3.3, 3.0]].forEach(([x, z]) => {
+                const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.0, 6.2, 8), darkIron);
+                tower.position.set(x, 3.1, z);
+                tower.castShadow = true;
+                const beacon = new THREE.Mesh(new THREE.OctahedronGeometry(0.45), glowMat);
+                beacon.position.set(x, 6.6, z);
+                baseGroup.add(tower, beacon);
+            });
+
+            // Heavy Gate
+            const gate = new THREE.Mesh(new THREE.BoxGeometry(1.9, 2.8, 0.35), darkIron);
+            gate.position.set(0, 1.4, 3.12);
+            const crest = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.55, 0.2), glowMat);
+            crest.position.set(0, 3.6, 3.16);
+            baseGroup.add(gate, crest);
+
+            baseFireLight.color.setHex(0x7dd3fc);
+            baseFireLight.intensity = 2.6;
+        }
+
+        // Tent Visual
+        while (tentGroup.children.length > 0) tentGroup.remove(tentGroup.children[0]);
+        if (state.hasTent) {
+            const canvasMat = new THREE.MeshLambertMaterial({ color: 0xf1f5f9 });
+            const trimMat = new THREE.MeshLambertMaterial({ color: 0x10b981 });
+            const tentBody = new THREE.Mesh(new THREE.ConeGeometry(2.3, 2.5, 4), canvasMat);
+            tentBody.position.set(-7.2, 1.25, 2.5);
+            tentBody.rotation.y = Math.PI / 4;
+            tentBody.castShadow = true;
+            const flag = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.8, 0.55), trimMat);
+            flag.position.set(-7.2, 2.75, 2.5);
+            tentGroup.add(tentBody, flag);
+        }
+
+        // Hospital Visual
+        while (hospitalGroup.children.length > 0) hospitalGroup.remove(hospitalGroup.children[0]);
+        if (state.hasHospital) {
+            const wallMat = new THREE.MeshLambertMaterial({ color: 0xf8fafc });
+            const roofMat = new THREE.MeshLambertMaterial({ color: 0x0ea5e9 });
+            const redMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+
+            const bldg = new THREE.Mesh(new THREE.BoxGeometry(4.4, 3.2, 4.0), wallMat);
+            bldg.position.set(7.5, 1.6, 2.0);
+            bldg.castShadow = true;
+            const roof = new THREE.Mesh(new THREE.BoxGeometry(4.8, 0.4, 4.4), roofMat);
+            roof.position.set(7.5, 3.4, 2.0);
+            // Red Cross on front & top
+            const crossV = new THREE.Mesh(new THREE.BoxGeometry(0.45, 1.45, 0.15), redMat);
+            crossV.position.set(7.5, 2.0, 4.05);
+            const crossH = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.45, 0.15), redMat);
+            crossH.position.set(7.5, 2.0, 4.05);
+            hospitalGroup.add(bldg, roof, crossV, crossH);
+        }
+    }
+
+    // ========================================================================
+    // 7. ENTITY SPAWNING (Resources, Allies, Animals, Enemies, Bosses)
+    // ========================================================================
+    function spawnResourceNodes() {
+        // Keep ~24 trees and ~14 iron rocks in the field
+        const targetTrees = 24;
+        const targetRocks = 14;
+        const curTrees = state.nodes.filter(n => n.type === 'tree').length;
+        const curRocks = state.nodes.filter(n => n.type === 'iron').length;
+
+        const placeNode = (type) => {
+            const angle = Math.random() * Math.PI * 2;
+            const dist = 14 + Math.random() * (WORLD_RADIUS - 18);
+            const x = Math.cos(angle) * dist;
+            const z = Math.sin(angle) * dist;
+            const mesh = type === 'tree' ? createTreeMesh() : createIronRockMesh();
+            mesh.position.set(x, 0, z);
+            mesh.rotation.y = Math.random() * Math.PI * 2;
+            scene.add(mesh);
+            state.nodes.push({
+                type,
+                x, z,
+                hp: type === 'tree' ? 60 : 80,
+                mesh,
+                shakeTimer: 0
+            });
+        };
+
+        for (let i = curTrees; i < targetTrees; i++) placeNode('tree');
+        for (let i = curRocks; i < targetRocks; i++) placeNode('iron');
+    }
+
+    function initAllies(savedAllies = null) {
+        // Remove existing ally meshes
+        state.allies.forEach(a => { if (a.mesh) scene.remove(a.mesh); });
+        state.allies = [];
+
+        const cfg = BASE_CONFIG[state.baseLevel];
+        const shirtColors = [0x10b981, 0x06b6d4, 0x8b5cf6, 0xf59e0b, 0xec4899, 0x6366f1];
+
+        for (let i = 0; i < 19; i++) {
+            const saved = savedAllies && savedAllies[i] ? savedAllies[i] : null;
+            const angle = (i / 19) * Math.PI * 2;
+            const dist = 6 + (i % 3) * 2.2;
+            const x = saved ? saved.x : Math.cos(angle) * dist;
+            const z = saved ? saved.z : Math.sin(angle) * dist;
+
+            const mesh = createHumanoid({
+                skin: 0xffdbac,
+                shirt: shirtColors[i % shirtColors.length],
+                pants: 0x334155,
+                scale: 0.92,
+                hasSword: true
+            });
+            mesh.position.set(x, 0, z);
+
+            const status = saved ? saved.status : 'alive'; // 'alive' | 'dead_revivable' | 'dead_permanent'
+            mesh.visible = (status === 'alive');
+            scene.add(mesh);
+
+            state.allies.push({
+                id: i,
+                name: ALLY_NAMES[i],
+                x, z,
+                hp: saved ? saved.hp : cfg.allyHp,
+                maxHp: cfg.allyHp,
+                status,
+                daysLeft: saved ? saved.daysLeft : 7,
+                attackCooldown: Math.random() * 0.6,
+                patrolAngle: angle,
+                mesh
+            });
+        }
+    }
+
+    function spawnDaytimeAnimals() {
+        // Clear old non-mounted animals if too many
+        state.animals = state.animals.filter(a => {
+            if (a === state.player.mountedHorse) return true;
+            scene.remove(a.mesh);
+            return false;
+        });
+
+        const spawnOne = (type) => {
+            const angle = Math.random() * Math.PI * 2;
+            const dist = 13 + Math.random() * 28;
+            const x = Math.cos(angle) * dist;
+            const z = Math.sin(angle) * dist;
+            const mesh = createAnimalMesh(type);
+            mesh.position.set(x, 0, z);
+            scene.add(mesh);
+            state.animals.push({
+                type,
+                x, z,
+                hp: type === 'horse' ? 90 : (type === 'cow' ? 55 : 40),
+                wanderAngle: Math.random() * Math.PI * 2,
+                wanderTimer: 1 + Math.random() * 3,
+                mesh
+            });
+        };
+
+        // Exact probabilities from the specification!
+        // 羊 90% (roll 3 times for lively world, first guaranteed at 90% chance)
+        for (let i = 0; i < 3; i++) {
+            if (Math.random() < 0.90) spawnOne('sheep');
+        }
+        // 牛 18% (rare!)
+        for (let i = 0; i < 2; i++) {
+            if (Math.random() < 0.18) spawnOne('cow');
+        }
+        // 馬 98% (keep 1-2 horses available if not already mounted)
+        if (!state.player.mountedHorse && Math.random() < 0.98) {
+            spawnOne('horse');
+        }
+    }
+
+    function spawnNightEnemies() {
+        const scale = 1 + Math.min(state.day, 100) * 0.018;
+        const zombieCount = Math.min(12, 4 + Math.floor(state.day / 12));
+        const archerCount = Math.min(6, 1 + Math.floor(state.day / 18));
+
+        const spawnMob = (type) => {
+            const angle = Math.random() * Math.PI * 2;
+            const dist = 34 + Math.random() * 14;
+            const x = Math.cos(angle) * dist;
+            const z = Math.sin(angle) * dist;
+            const mesh = createHumanoid({
+                skin: type === 'zombie' ? 0x4ade80 : 0xe2e8f0,
+                shirt: type === 'zombie' ? 0x166534 : 0x1e293b,
+                pants: 0x0f172a,
+                scale: type === 'zombie' ? 1.0 : 0.96,
+                isZombie: type === 'zombie',
+                hasBow: type === 'archer',
+                hasHood: type === 'archer'
+            });
+            mesh.position.set(x, 0, z);
+            scene.add(mesh);
+
+            state.enemies.push({
+                type,
+                x, z,
+                hp: Math.round((type === 'zombie' ? 55 : 42) * scale),
+                maxHp: Math.round((type === 'zombie' ? 55 : 42) * scale),
+                atk: Math.round((type === 'zombie' ? 9 : 11) * (1 + state.day * 0.008)),
+                speed: type === 'zombie' ? 3.4 : 3.0,
+                attackCooldown: 1 + Math.random(),
+                mesh
+            });
+        };
+
+        for (let i = 0; i < zombieCount; i++) spawnMob('zombie');
+        for (let i = 0; i < archerCount; i++) spawnMob('archer');
+    }
+
+    function spawnDay100Bosses() {
+        if (state.day100Started) return;
+        state.day100Started = true;
+        sfx.bossRoar();
+        showToast('⚠️ 100日目到来！「クナリナーズ」と「カガジオス」が出現した！', 'danger');
+
+        const bossesData = [
+            { id: 'kunarinaazu', name: 'クナリナーズ', x: -16, z: -26, hp: 1800, atk: 24, speed: 3.5 },
+            { id: 'kagajiosu', name: 'カガジオス', x: 16, z: -26, hp: 1600, atk: 20, speed: 3.1 }
+        ];
+
+        bossesData.forEach(b => {
+            const mesh = createBossMesh(b.id);
+            mesh.position.set(b.x, 0, b.z);
+            scene.add(mesh);
+            state.bosses.push({
+                ...b,
+                maxHp: b.hp,
+                attackCooldown: 1.8,
+                specialCooldown: 4.5,
+                mesh
+            });
+        });
+
+        document.getElementById('boss-hud').classList.remove('hidden');
+        updateBossHUD();
+    }
+
+    // ========================================================================
+    // 8. PARTICLES, PROJECTILES & SHOCKWAVES
+    // ========================================================================
+    function spawnBurst(x, y, z, color, count = 8) {
+        const geo = new THREE.BoxGeometry(0.24, 0.24, 0.24);
+        const mat = new THREE.MeshBasicMaterial({ color });
+        for (let i = 0; i < count; i++) {
+            const m = new THREE.Mesh(geo, mat);
+            m.position.set(x, y, z);
+            scene.add(m);
+            state.particles.push({
+                mesh: m,
+                vx: (Math.random() - 0.5) * 6,
+                vy: 2.5 + Math.random() * 4.5,
+                vz: (Math.random() - 0.5) * 6,
+                life: 0.45 + Math.random() * 0.25
+            });
+        }
+    }
+
+    function spawnProjectile(x, y, z, tx, tz, speed, dmg, color, isBoss = false) {
+        const dx = tx - x;
+        const dz = tz - z;
+        const len = Math.hypot(dx, dz) || 1;
+        const mesh = isBoss
+            ? new THREE.Mesh(new THREE.SphereGeometry(0.55, 8, 8), new THREE.MeshBasicMaterial({ color }))
+            : new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 1.1, 6), new THREE.MeshBasicMaterial({ color }));
+        mesh.position.set(x, y, z);
+        if (!isBoss) {
+            mesh.rotation.x = Math.PI / 2;
+            mesh.rotation.z = -Math.atan2(dx, dz);
+        }
+        scene.add(mesh);
+        state.projectiles.push({
+            mesh, x, y, z,
+            vx: (dx / len) * speed,
+            vz: (dz / len) * speed,
+            dmg,
+            radius: isBoss ? 1.2 : 0.75,
+            life: 4.0
+        });
+    }
+
+    function spawnShockwave(x, z, dmg) {
+        const mesh = new THREE.Mesh(
+            new THREE.RingGeometry(0.8, 1.6, 28),
+            new THREE.MeshBasicMaterial({ color: 0xc084fc, side: THREE.DoubleSide, transparent: true, opacity: 0.85 })
+        );
+        mesh.rotation.x = -Math.PI / 2;
+        mesh.position.set(x, 0.25, z);
+        scene.add(mesh);
+        state.shockwaves.push({
+            mesh, x, z,
+            radius: 1.5,
+            maxRadius: 12.5,
+            dmg,
+            hitPlayer: false
+        });
+    }
+
+    // ========================================================================
+    // 9. COMBAT, GATHERING & INTERACTIONS
+    // ========================================================================
+    function performPlayerAttack() {
+        if (!state.running || state.paused || state.player.attackCooldown > 0) return;
+
+        const cfg = BASE_CONFIG[state.baseLevel];
+        state.player.attackCooldown = 0.38;
+        state.player.swingAnim = 0.26;
+        sfx.swing();
+
+        const px = state.player.x;
+        const pz = state.player.z;
+        const range = 4.2;
+
+        // 1. Hit Bosses
+        for (let i = state.bosses.length - 1; i >= 0; i--) {
+            const b = state.bosses[i];
+            if (Math.hypot(b.x - px, b.z - pz) < range + 2.2) {
+                b.hp -= cfg.playerAtk;
+                sfx.hit();
+                spawnBurst(b.x, 2.5, b.z, b.id === 'kunarinaazu' ? 0xd946ef : 0xf97316, 10);
+                if (b.hp <= 0) handleBossDeath(i);
+                updateBossHUD();
+            }
+        }
+
+        // 2. Hit Night Enemies
+        for (let i = state.enemies.length - 1; i >= 0; i--) {
+            const e = state.enemies[i];
+            if (Math.hypot(e.x - px, e.z - pz) < range) {
+                e.hp -= cfg.playerAtk;
+                sfx.hit();
+                spawnBurst(e.x, 1.3, e.z, 0xef4444, 7);
+                if (e.hp <= 0) {
+                    scene.remove(e.mesh);
+                    state.enemies.splice(i, 1);
+                    state.kills++;
+                }
+            }
+        }
+
+        // 3. Harvest Resource Nodes (Trees & Iron Rocks)
+        for (let i = state.nodes.length - 1; i >= 0; i--) {
+            const n = state.nodes[i];
+            if (Math.hypot(n.x - px, n.z - pz) < range + 0.6) {
+                n.hp -= 30;
+                n.shakeTimer = 0.2;
+                if (n.type === 'tree') {
+                    sfx.chop();
+                    spawnBurst(n.x, 1.6, n.z, 0x92400e, 6);
+                } else {
+                    sfx.mine();
+                    spawnBurst(n.x, 1.0, n.z, 0x94a3b8, 6);
+                }
+                if (n.hp <= 0) {
+                    scene.remove(n.mesh);
+                    state.nodes.splice(i, 1);
+                    if (n.type === 'tree') {
+                        state.resources.wood += 4;
+                        showToast('🪵 木材 +4 を獲得！');
+                    } else {
+                        state.resources.iron += 3;
+                        showToast('⛏️ 鉄 +3 を獲得！');
+                    }
+                    updateHUD();
+                }
+                break; // Hit one node per swing for snappy feel
+            }
+        }
+
+        // 4. Hunt Daytime Animals (Sheep & Cow, avoid hitting mounted horse)
+        for (let i = state.animals.length - 1; i >= 0; i--) {
+            const a = state.animals[i];
+            if (a === state.player.mountedHorse || a.type === 'horse') continue;
+            if (Math.hypot(a.x - px, a.z - pz) < range) {
+                a.hp -= cfg.playerAtk;
+                sfx.hit();
+                spawnBurst(a.x, 1.0, a.z, a.type === 'sheep' ? 0xffffff : 0xfca5a5, 7);
+                if (a.hp <= 0) {
+                    scene.remove(a.mesh);
+                    state.animals.splice(i, 1);
+                    if (a.type === 'sheep') {
+                        state.resources.wool += 2;
+                        showToast('🧶 羊毛 +2 を獲得！');
+                    } else if (a.type === 'cow') {
+                        state.resources.beef += 2;
+                        showToast('🥩 レアな牛肉 +2 を獲得！');
+                    }
+                    updateHUD();
+                }
+                break;
+            }
+        }
+    }
+
+    function handleBossDeath(idx) {
+        const b = state.bosses[idx];
+        spawnBurst(b.x, 3.0, b.z, 0xfde047, 25);
+        scene.remove(b.mesh);
+        state.bosses.splice(idx, 1);
+        state.kills++;
+        showToast(`🔥 ボス「${b.name}」を撃破した！`, 'success');
+        updateBossHUD();
+
+        if (state.bosses.length === 0 && state.day >= TOTAL_DAYS) {
+            triggerVictory();
+        }
+    }
+
+    function toggleMountHorse() {
+        if (!state.running || state.paused) return;
+        if (state.player.mountedHorse) {
+            // Dismount
+            const h = state.player.mountedHorse;
+            h.x = state.player.x + 1.5;
+            h.z = state.player.z;
+            h.mesh.position.set(h.x, 0, h.z);
+            state.player.mountedHorse = null;
+            playerMesh.position.y = 0;
+            showToast('🐴 馬から降りました');
+            updateHUD();
+            return;
+        }
+        // Find nearest horse within 4.5 units
+        let nearest = null;
+        let minDist = 4.6;
+        for (const a of state.animals) {
+            if (a.type !== 'horse') continue;
+            const d = Math.hypot(a.x - state.player.x, a.z - state.player.z);
+            if (d < minDist) {
+                minDist = d;
+                nearest = a;
+            }
+        }
+        if (nearest) {
+            state.player.mountedHorse = nearest;
+            sfx.build();
+            showToast('🐴 乗馬しました！移動速度が大幅アップ！', 'success');
+            updateHUD();
+        } else {
+            showToast('近くに馬がいません（昼間に探してみよう）', 'info');
+        }
+    }
+
+    function eatBeef() {
+        if (!state.running || state.paused) return;
+        if (state.resources.beef <= 0) {
+            showToast('🥩 牛肉がありません（レアな牛から獲得できます）', 'info');
+            return;
+        }
+        if (state.player.hp >= state.player.maxHp) {
+            showToast('HPはすでに満タンです！', 'info');
+            return;
+        }
+        state.resources.beef--;
+        state.player.hp = Math.min(state.player.maxHp, state.player.hp + 45);
+        sfx.heal();
+        spawnBurst(state.player.x, 1.5, state.player.z, 0x4ade80, 10);
+        showToast('🥩 牛肉を食べて HP+45 回復！', 'success');
+        updateHUD();
+    }
+
+    function damagePlayer(amount) {
+        if (state.player.invulnTimer > 0 || state.gameOver || state.victory) return;
+        state.player.hp = Math.max(0, state.player.hp - amount);
+        state.player.invulnTimer = 0.55;
+        sfx.hurt();
+
+        // Red damage vignette flash
+        const vig = document.getElementById('damage-vignette');
+        vig.style.opacity = '1';
+        setTimeout(() => { vig.style.opacity = '0'; }, 220);
+
+        updateHUD();
+        if (state.player.hp <= 0) {
+            triggerGameOver();
+        }
+    }
+
+    // ========================================================================
+    // 10. DAY / NIGHT CYCLE & PROGRESSION
+    // ========================================================================
+    function advanceToNextMorning(isWarp = false) {
+        state.day = Math.min(TOTAL_DAYS, state.day + 1);
+        state.isNight = false;
+        state.phaseTimer = 0;
+
+        // Clear remaining nighttime regular enemies on sunrise
+        state.enemies.forEach(e => scene.remove(e.mesh));
+        state.enemies = [];
+
+        // Update fallen allies' 7-day revival countdown!
+        let newlyLost = [];
+        state.allies.forEach(a => {
+            if (a.status === 'dead_revivable') {
+                a.daysLeft -= 1;
+                if (a.daysLeft <= 0) {
+                    a.status = 'dead_permanent';
+                    newlyLost.push(a.name);
+                }
+            }
+        });
+        if (newlyLost.length > 0) {
+            showToast(`😢 7日経過したため ${newlyLost.join('・')} は蘇生できなくなりました…`, 'danger');
+        }
+
+        // Respawn resources & daytime animals
+        spawnResourceNodes();
+        if (state.day < TOTAL_DAYS) {
+            spawnDaytimeAnimals();
+            if (!isWarp) {
+                showToast(`☀️ ${state.day}日目の朝が来た！オートセーブ完了`);
+            }
+            saveGame(true);
+        } else {
+            // DAY 100 FINAL BOSS BATTLE!
+            spawnDay100Bosses();
+        }
+
+        updateHUD();
+        refreshBuildModal();
+    }
+
+    function startNight() {
+        if (state.day >= TOTAL_DAYS) return; // Day 100 stays in final battle state
+        state.isNight = true;
+        state.phaseTimer = 0;
+        spawnNightEnemies();
+        showToast(`🌙 ${state.day}日目の夜…敵モブが出現した！`, 'danger');
+        updateHUD();
+    }
+
+    function updateLightingAndSky(dt) {
+        if (state.day >= TOTAL_DAYS) {
+            // Day 100 Crimson / Blood Moon Sky
+            const crimson = new THREE.Color(0x2a0812);
+            scene.background.lerp(crimson, dt * 1.5);
+            scene.fog.color.lerp(crimson, dt * 1.5);
+            sunLight.color.setHex(0xff5544);
+            sunLight.intensity = 0.85;
+            ambientLight.intensity = 0.55;
+            sunMesh.visible = false;
+            moonMesh.visible = true;
+            moonMesh.material.color.setHex(0xef4444);
+            moonMesh.position.set(0, 48, -65);
+            starField.material.opacity = 0.85;
+            return;
+        }
+
+        const progress = state.isNight
+            ? state.phaseTimer / NIGHT_DURATION
+            : state.phaseTimer / DAY_DURATION;
+
+        if (!state.isNight) {
+            // Day -> Sunset transition
+            const daySky = new THREE.Color(0x6ec6ff);
+            const sunsetSky = new THREE.Color(0xf97316);
+            const targetSky = progress > 0.78
+                ? daySky.clone().lerp(sunsetSky, (progress - 0.78) / 0.22)
+                : daySky;
+            scene.background.lerp(targetSky, dt * 2.5);
+            scene.fog.color.lerp(targetSky, dt * 2.5);
+            sunLight.color.setHex(progress > 0.78 ? 0xffaa55 : 0xfff5d6);
+            sunLight.intensity = 1.15;
+            ambientLight.intensity = 0.85;
+
+            const angle = progress * Math.PI;
+            sunMesh.visible = true;
+            moonMesh.visible = false;
+            sunMesh.position.set(Math.cos(angle) * 75, Math.sin(angle) * 65 + 8, -40);
+            sunLight.position.copy(sunMesh.position);
+            starField.material.opacity = Math.max(0, starField.material.opacity - dt);
+        } else {
+            // Night Sky
+            const nightSky = new THREE.Color(0x0b1026);
+            scene.background.lerp(nightSky, dt * 2.5);
+            scene.fog.color.lerp(nightSky, dt * 2.5);
+            sunLight.color.setHex(0x6088cc);
+            sunLight.intensity = 0.42;
+            ambientLight.intensity = 0.35;
+
+            const angle = progress * Math.PI;
+            sunMesh.visible = false;
+            moonMesh.visible = true;
+            moonMesh.material.color.setHex(0xe2e8f0);
+            moonMesh.position.set(Math.cos(angle) * 75, Math.sin(angle) * 60 + 10, -40);
+            sunLight.position.copy(moonMesh.position);
+            starField.material.opacity = Math.min(0.9, starField.material.opacity + dt);
+        }
+    }
+
+    // ========================================================================
+    // 11. MAIN UPDATE LOOP (Physics, AI, Animations)
+    // ========================================================================
+    function updateGame(dt) {
+        if (!state.running || state.paused || state.gameOver || state.victory) return;
+
+        // 1. Day/Night Timer
+        if (state.day < TOTAL_DAYS) {
+            state.phaseTimer += dt;
+            const dur = state.isNight ? NIGHT_DURATION : DAY_DURATION;
+            if (state.phaseTimer >= dur) {
+                if (!state.isNight) startNight();
+                else advanceToNextMorning(false);
+            }
+            document.getElementById('hud-time-bar').style.width = `${Math.min(100, (state.phaseTimer / dur) * 100)}%`;
+        } else {
+            document.getElementById('hud-time-bar').style.width = '100%';
+        }
+
+        updateLightingAndSky(dt);
+
+        // Campfire flame flicker
+        const now = performance.now() * 0.008;
+        campfireFlames.forEach((f, idx) => {
+            f.scale.y = 0.85 + Math.sin(now + idx * 2) * 0.22;
+            f.rotation.y += dt * 2;
+        });
+
+        // 2. Camera Keyboard Rotation (Q / E)
+        if (keys['KeyQ']) cameraCtrl.yaw += 2.0 * dt;
+        if (keys['KeyE'] && !isNearUnmountedHorse()) cameraCtrl.yaw -= 2.0 * dt;
+
+        // 3. Player Movement
+        let moveX = 0, moveZ = 0;
+        if (keys['KeyW'] || keys['ArrowUp']) moveZ -= 1;
+        if (keys['KeyS'] || keys['ArrowDown']) moveZ += 1;
+        if (keys['KeyA'] || keys['ArrowLeft']) moveX -= 1;
+        if (keys['KeyD'] || keys['ArrowRight']) moveX += 1;
+        if (joystick.active) {
+            moveX += joystick.dx;
+            moveZ += joystick.dy;
+        }
+
+        const isMounted = !!state.player.mountedHorse;
+        const speed = isMounted ? 14.5 : 8.2;
+
+        if (Math.hypot(moveX, moveZ) > 0.05) {
+            const len = Math.hypot(moveX, moveZ);
+            moveX /= len;
+            moveZ /= len;
+            // Rotate movement relative to camera yaw
+            const sinY = Math.sin(cameraCtrl.yaw);
+            const cosY = Math.cos(cameraCtrl.yaw);
+            const worldDx = moveX * cosY + moveZ * sinY;
+            const worldDz = -moveX * sinY + moveZ * cosY;
+
+            state.player.x += worldDx * speed * dt;
+            state.player.z += worldDz * speed * dt;
+
+            // Clamp to world radius
+            const distFromCenter = Math.hypot(state.player.x, state.player.z);
+            if (distFromCenter > WORLD_RADIUS) {
+                state.player.x = (state.player.x / distFromCenter) * WORLD_RADIUS;
+                state.player.z = (state.player.z / distFromCenter) * WORLD_RADIUS;
+            }
+
+            state.player.rotY = Math.atan2(worldDx, worldDz);
+            playerMesh.userData.animPhase += dt * (isMounted ? 12 : 10);
+            playerMesh.userData.legL.rotation.x = Math.sin(playerMesh.userData.animPhase) * 0.65;
+            playerMesh.userData.legR.rotation.x = -Math.sin(playerMesh.userData.animPhase) * 0.65;
+        } else {
+            playerMesh.userData.legL.rotation.x *= 0.85;
+            playerMesh.userData.legR.rotation.x *= 0.85;
+        }
+
+        // Apply player transform (and horse if mounted)
+        playerMesh.position.set(state.player.x, isMounted ? 1.45 : 0, state.player.z);
+        playerMesh.rotation.y = state.player.rotY;
+
+        if (isMounted) {
+            const h = state.player.mountedHorse;
+            h.x = state.player.x;
+            h.z = state.player.z;
+            h.mesh.position.set(h.x, 0, h.z);
+            h.mesh.rotation.y = state.player.rotY;
+            if (h.mesh.userData.legs && Math.hypot(moveX, moveZ) > 0.05) {
+                h.mesh.userData.legs.forEach((leg, i) => {
+                    leg.rotation.x = Math.sin(playerMesh.userData.animPhase + (i % 2) * Math.PI) * 0.55;
+                });
+            }
+        }
+
+        // Sword swing animation
+        if (state.player.attackCooldown > 0) state.player.attackCooldown -= dt;
+        if (state.player.invulnTimer > 0) state.player.invulnTimer -= dt;
+        if (state.player.swingAnim > 0) {
+            state.player.swingAnim -= dt;
+            const t = 1 - state.player.swingAnim / 0.26;
+            swordPivot.rotation.x = -0.6 + Math.sin(t * Math.PI) * 1.9;
+            slashMesh.material.opacity = Math.sin(t * Math.PI) * 0.75;
+        } else {
+            swordPivot.rotation.x = 0;
+            slashMesh.material.opacity = 0;
+        }
+
+        // Base Regeneration near center
+        const cfg = BASE_CONFIG[state.baseLevel];
+        const tentBonus = state.hasTent ? 3.5 : 0;
+        if (Math.hypot(state.player.x, state.player.z) < 12.5 && state.player.hp < state.player.maxHp) {
+            state.player.hp = Math.min(state.player.maxHp, state.player.hp + (cfg.regen + tentBonus) * dt);
+            updateHUD();
+        }
+
+        // Context prompt for Horse
+        const promptEl = document.getElementById('context-prompt');
+        if (!isMounted && isNearUnmountedHorse()) {
+            promptEl.classList.remove('hidden');
+        } else {
+            promptEl.classList.add('hidden');
+        }
+
+        // 4. Update Resource Nodes shake
+        state.nodes.forEach(n => {
+            if (n.shakeTimer > 0) {
+                n.shakeTimer -= dt;
+                n.mesh.position.x = n.x + (Math.random() - 0.5) * 0.25;
+            } else {
+                n.mesh.position.x = n.x;
+            }
+        });
+
+        // 5. Update Animals
+        state.animals.forEach(a => {
+            if (a === state.player.mountedHorse) return;
+            a.wanderTimer -= dt;
+            if (a.wanderTimer <= 0) {
+                a.wanderAngle = Math.random() * Math.PI * 2;
+                a.wanderTimer = 2 + Math.random() * 3.5;
+            }
+            const spd = a.type === 'horse' ? 2.2 : 1.3;
+            a.x += Math.sin(a.wanderAngle) * spd * dt;
+            a.z += Math.cos(a.wanderAngle) * spd * dt;
+            const d = Math.hypot(a.x, a.z);
+            if (d > WORLD_RADIUS - 4 || d < 9) {
+                a.wanderAngle += Math.PI;
+            }
+            a.mesh.position.set(a.x, 0, a.z);
+            a.mesh.rotation.y = a.wanderAngle;
+        });
+
+        // 6. Update 19 Allies AI
+        updateAlliesAI(dt, cfg);
+
+        // 7. Update Night Enemies AI
+        updateEnemiesAI(dt);
+
+        // 8. Update Day 100 Bosses AI
+        updateBossesAI(dt);
+
+        // 9. Update Projectiles & Shockwaves & Particles
+        updateProjectiles(dt);
+        updateShockwaves(dt);
+        updateParticles(dt);
+
+        // 10. Smooth Camera Follow
+        const camX = state.player.x + Math.sin(cameraCtrl.yaw) * Math.cos(cameraCtrl.pitch) * cameraCtrl.distance;
+        const camY = 1.6 + Math.sin(cameraCtrl.pitch) * cameraCtrl.distance;
+        const camZ = state.player.z + Math.cos(cameraCtrl.yaw) * Math.cos(cameraCtrl.pitch) * cameraCtrl.distance;
+        camera.position.lerp(new THREE.Vector3(camX, camY, camZ), Math.min(1, dt * 10));
+        camera.lookAt(state.player.x, 1.5, state.player.z);
+    }
+
+    function isNearUnmountedHorse() {
+        for (const a of state.animals) {
+            if (a.type === 'horse' && Math.hypot(a.x - state.player.x, a.z - state.player.z) < 4.5) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    function updateAlliesAI(dt, cfg) {
+        const hostileTargets = [...state.bosses, ...state.enemies];
+        const allySpeed = 5.4;
+
+        state.allies.forEach(a => {
+            if (a.status !== 'alive') return;
+            if (a.attackCooldown > 0) a.attackCooldown -= dt;
+
+            // Regenerate during day near base
+            if (!state.isNight && state.day < TOTAL_DAYS && a.hp < a.maxHp) {
+                a.hp = Math.min(a.maxHp, a.hp + cfg.regen * 1.2 * dt);
+            }
+
+            // Find nearest hostile
+            let target = null;
+            let minDist = 42;
+            for (const h of hostileTargets) {
+                const d = Math.hypot(h.x - a.x, h.z - a.z);
+                if (d < minDist) {
+                    minDist = d;
+                    target = h;
+                }
+            }
+
+            if (target) {
+                const isBoss = !!target.id;
+                const attackRange = isBoss ? 3.8 : 2.1;
+                const dx = target.x - a.x;
+                const dz = target.z - a.z;
+                const dist = Math.hypot(dx, dz) || 1;
+                a.mesh.rotation.y = Math.atan2(dx, dz);
+
+                if (dist > attackRange) {
+                    a.x += (dx / dist) * allySpeed * dt;
+                    a.z += (dz / dist) * allySpeed * dt;
+                    a.mesh.userData.animPhase += dt * 9;
+                    a.mesh.userData.legL.rotation.x = Math.sin(a.mesh.userData.animPhase) * 0.55;
+                    a.mesh.userData.legR.rotation.x = -Math.sin(a.mesh.userData.animPhase) * 0.55;
+                } else if (a.attackCooldown <= 0) {
+                    a.attackCooldown = 0.9 + Math.random() * 0.35;
+                    target.hp -= cfg.allyAtk;
+                    a.mesh.userData.weaponPivot.rotation.x = 1.1;
+                    setTimeout(() => { if (a.mesh) a.mesh.userData.weaponPivot.rotation.x = 0; }, 160);
+                    spawnBurst(target.x, 1.4, target.z, 0x38bdf8, 3);
+
+                    if (target.hp <= 0) {
+                        if (isBoss) {
+                            const idx = state.bosses.indexOf(target);
+                            if (idx !== -1) handleBossDeath(idx);
+                        } else {
+                            const idx = state.enemies.indexOf(target);
+                            if (idx !== -1) {
+                                scene.remove(target.mesh);
+                                state.enemies.splice(idx, 1);
+                                state.kills++;
+                            }
+                        }
+                    } else if (isBoss) {
+                        updateBossHUD();
+                    }
+                }
+            } else {
+                // Patrol calmly around the base
+                a.patrolAngle += dt * 0.25;
+                const targetX = Math.cos(a.patrolAngle) * (7.5 + (a.id % 4) * 1.6);
+                const targetZ = Math.sin(a.patrolAngle) * (7.5 + (a.id % 4) * 1.6);
+                const dx = targetX - a.x;
+                const dz = targetZ - a.z;
+                const dist = Math.hypot(dx, dz);
+                if (dist > 0.5) {
+                    a.x += (dx / dist) * 2.4 * dt;
+                    a.z += (dz / dist) * 2.4 * dt;
+                    a.mesh.rotation.y = Math.atan2(dx, dz);
+                }
+            }
+            a.mesh.position.set(a.x, 0, a.z);
+        });
+    }
+
+    function damageAlly(ally, dmg) {
+        if (ally.status !== 'alive') return;
+        ally.hp -= dmg;
+        if (ally.hp <= 0) {
+            ally.hp = 0;
+            ally.status = 'dead_revivable';
+            ally.daysLeft = 7; // 7 days (1 week) to revive at Hospital!
+            ally.mesh.visible = false;
+            spawnBurst(ally.x, 1.2, ally.z, 0xf43f5e, 10);
+            showToast(`⚠️ 仲間「${ally.name}」が倒れた！7日以内に病院で助けよう！`, 'danger');
+            updateHUD();
+            refreshBuildModal();
+        }
+    }
+
+    function updateEnemiesAI(dt) {
+        const aliveAllies = state.allies.filter(a => a.status === 'alive');
+
+        state.enemies.forEach(e => {
+            if (e.attackCooldown > 0) e.attackCooldown -= dt;
+
+            // Find closest target (Player or Alive Ally)
+            let targetType = 'player';
+            let targetObj = state.player;
+            let minDist = Math.hypot(state.player.x - e.x, state.player.z - e.z);
+
+            for (const a of aliveAllies) {
+                const d = Math.hypot(a.x - e.x, a.z - e.z);
+                if (d < minDist) {
+                    minDist = d;
+                    targetType = 'ally';
+                    targetObj = a;
+                }
+            }
+
+            const dx = targetObj.x - e.x;
+            const dz = targetObj.z - e.z;
+            const dist = Math.hypot(dx, dz) || 1;
+            e.mesh.rotation.y = Math.atan2(dx, dz);
+
+            if (e.type === 'zombie') {
+                if (dist > 1.8) {
+                    e.x += (dx / dist) * e.speed * dt;
+                    e.z += (dz / dist) * e.speed * dt;
+                    e.mesh.userData.animPhase += dt * 7;
+                    e.mesh.userData.legL.rotation.x = Math.sin(e.mesh.userData.animPhase) * 0.5;
+                    e.mesh.userData.legR.rotation.x = -Math.sin(e.mesh.userData.animPhase) * 0.5;
+                } else if (e.attackCooldown <= 0) {
+                    e.attackCooldown = 1.25;
+                    if (targetType === 'player') damagePlayer(e.atk);
+                    else damageAlly(targetObj, e.atk);
+                }
+            } else {
+                // Archer (弓矢を持つ男)
+                if (dist > 13.5) {
+                    e.x += (dx / dist) * e.speed * dt;
+                    e.z += (dz / dist) * e.speed * dt;
+                } else if (e.attackCooldown <= 0) {
+                    e.attackCooldown = 2.2;
+                    sfx.arrow();
+                    spawnProjectile(e.x, 1.4, e.z, targetObj.x, targetObj.z, 17, e.atk, 0xfef08a, false);
+                }
+            }
+            e.mesh.position.set(e.x, 0, e.z);
+        });
+    }
+
+    function updateBossesAI(dt) {
+        const aliveAllies = state.allies.filter(a => a.status === 'alive');
+
+        state.bosses.forEach(b => {
+            if (b.attackCooldown > 0) b.attackCooldown -= dt;
+            if (b.specialCooldown > 0) b.specialCooldown -= dt;
+
+            // Pick target (bias slightly toward player if close, else nearest)
+            let targetType = 'player';
+            let targetObj = state.player;
+            let minDist = Math.hypot(state.player.x - b.x, state.player.z - b.z);
+
+            for (const a of aliveAllies) {
+                const d = Math.hypot(a.x - b.x, a.z - b.z);
+                if (d < minDist - 2) {
+                    minDist = d;
+                    targetType = 'ally';
+                    targetObj = a;
+                }
+            }
+
+            const dx = targetObj.x - b.x;
+            const dz = targetObj.z - b.z;
+            const dist = Math.hypot(dx, dz) || 1;
+            b.mesh.rotation.y = Math.atan2(dx, dz);
+
+            const preferredDist = b.id === 'kunarinaazu' ? 3.4 : 11.0;
+            if (dist > preferredDist) {
+                b.x += (dx / dist) * b.speed * dt;
+                b.z += (dz / dist) * b.speed * dt;
+            }
+
+            // Regular attack
+            if (b.attackCooldown <= 0) {
+                if (b.id === 'kunarinaazu' && dist <= 4.5) {
+                    b.attackCooldown = 1.6;
+                    if (targetType === 'player') damagePlayer(b.atk);
+                    else damageAlly(targetObj, b.atk);
+                    spawnBurst(targetObj.x, 1.4, targetObj.z, 0xc084fc, 8);
+                } else if (b.id === 'kagajiosu') {
+                    b.attackCooldown = 2.0;
+                    sfx.arrow();
+                    spawnProjectile(b.x, 3.0, b.z, targetObj.x, targetObj.z, 19, b.atk, 0xf97316, true);
+                }
+            }
+
+            // Special Signature Attack!
+            if (b.specialCooldown <= 0) {
+                if (b.id === 'kunarinaazu') {
+                    b.specialCooldown = 6.2;
+                    sfx.bossRoar();
+                    spawnShockwave(b.x, b.z, 22);
+                } else {
+                    // Kagajiosu 3-way Fire Volley
+                    b.specialCooldown = 5.4;
+                    const baseAngle = Math.atan2(dx, dz);
+                    [-0.28, 0, 0.28].forEach(offset => {
+                        const tx = b.x + Math.sin(baseAngle + offset) * 20;
+                        const tz = b.z + Math.cos(baseAngle + offset) * 20;
+                        spawnProjectile(b.x, 3.0, b.z, tx, tz, 17, 18, 0xfde047, true);
+                    });
+                }
+            }
+
+            b.mesh.position.set(b.x, 0, b.z);
+        });
+    }
+
+    function updateProjectiles(dt) {
+        const aliveAllies = state.allies.filter(a => a.status === 'alive');
+        for (let i = state.projectiles.length - 1; i >= 0; i--) {
+            const p = state.projectiles[i];
+            p.x += p.vx * dt;
+            p.z += p.vz * dt;
+            p.life -= dt;
+            p.mesh.position.set(p.x, p.y, p.z);
+
+            let hit = false;
+            if (Math.hypot(p.x - state.player.x, p.z - state.player.z) < p.radius + 0.7) {
+                damagePlayer(p.dmg);
+                hit = true;
+            } else {
+                for (const a of aliveAllies) {
+                    if (Math.hypot(p.x - a.x, p.z - a.z) < p.radius + 0.6) {
+                        damageAlly(a, p.dmg);
+                        hit = true;
+                        break;
+                    }
+                }
+            }
+            if (hit || p.life <= 0) {
+                scene.remove(p.mesh);
+                state.projectiles.splice(i, 1);
+            }
+        }
+    }
+
+    function updateShockwaves(dt) {
+        for (let i = state.shockwaves.length - 1; i >= 0; i--) {
+            const s = state.shockwaves[i];
+            s.radius += 11 * dt;
+            const scale = s.radius / 1.5;
+            s.mesh.scale.set(scale, scale, 1);
+            s.mesh.material.opacity = Math.max(0, 1 - s.radius / s.maxRadius);
+
+            const dp = Math.hypot(state.player.x - s.x, state.player.z - s.z);
+            if (!s.hitPlayer && Math.abs(dp - s.radius) < 1.1) {
+                s.hitPlayer = true;
+                damagePlayer(s.dmg);
+            }
+            if (s.radius >= s.maxRadius) {
+                scene.remove(s.mesh);
+                state.shockwaves.splice(i, 1);
+            }
+        }
+    }
+
+    function updateParticles(dt) {
+        for (let i = state.particles.length - 1; i >= 0; i--) {
+            const p = state.particles[i];
+            p.vy -= 14 * dt;
+            p.mesh.position.x += p.vx * dt;
+            p.mesh.position.y = Math.max(0.1, p.mesh.position.y + p.vy * dt);
+            p.mesh.position.z += p.vz * dt;
+            p.life -= dt;
+            p.mesh.scale.setScalar(Math.max(0.01, p.life * 2));
+            if (p.life <= 0) {
+                scene.remove(p.mesh);
+                state.particles.splice(i, 1);
+            }
+        }
+    }
+
+    // ========================================================================
+    // 12. BUILDING & HOSPITAL REVIVAL ACTIONS
+    // ========================================================================
+    function recalcTeamStats() {
+        const cfg = BASE_CONFIG[state.baseLevel];
+        const newMaxHp = 100 + cfg.playerMaxHpBonus + (state.hasTent ? 25 : 0);
+        const diff = newMaxHp - state.player.maxHp;
+        state.player.maxHp = newMaxHp;
+        if (diff > 0) state.player.hp = Math.min(state.player.maxHp, state.player.hp + diff);
+
+        state.allies.forEach(a => {
+            const aDiff = cfg.allyHp - a.maxHp;
+            a.maxHp = cfg.allyHp;
+            if (a.status === 'alive' && aDiff > 0) a.hp += aDiff;
+        });
+    }
+
+    function upgradeBase() {
+        if (state.baseLevel === 0) {
+            if (state.resources.wood < 15) {
+                showToast('木材が足りません（必要：木材15）', 'danger');
+                return;
+            }
+            state.resources.wood -= 15;
+            state.baseLevel = 1;
+            sfx.build();
+            recalcTeamStats();
+            rebuildBaseVisuals();
+            showToast('🏠 拠点が「木の家」へ進化しました！', 'success');
+        } else if (state.baseLevel === 1) {
+            if (state.resources.wood < 20 || state.resources.iron < 15) {
+                showToast('資源が足りません（必要：木材20・鉄15）', 'danger');
+                return;
+            }
+            state.resources.wood -= 20;
+            state.resources.iron -= 15;
+            state.baseLevel = 2;
+            sfx.build();
+            recalcTeamStats();
+            rebuildBaseVisuals();
+            showToast('🏰 拠点が最強の「鉄の家」へ進化しました！', 'success');
+        }
+        updateHUD();
+        refreshBuildModal();
+    }
+
+    function buildTent() {
+        if (state.hasTent) return;
+        if (state.resources.wood < 8 || state.resources.wool < 5) {
+            showToast('資源が足りません（必要：木材8・羊毛5）', 'danger');
+            return;
+        }
+        state.resources.wood -= 8;
+        state.resources.wool -= 5;
+        state.hasTent = true;
+        sfx.build();
+        recalcTeamStats();
+        rebuildBaseVisuals();
+        showToast('⛺ テントを建設しました！最大HP＆回復力アップ！', 'success');
+        updateHUD();
+        refreshBuildModal();
+    }
+
+    function buildHospital() {
+        if (state.hasHospital) return;
+        if (state.resources.wood < 15 || state.resources.iron < 10 || state.resources.wool < 5) {
+            showToast('資源が足りません（必要：木材15・鉄10・羊毛5）', 'danger');
+            return;
+        }
+        state.resources.wood -= 15;
+        state.resources.iron -= 10;
+        state.resources.wool -= 5;
+        state.hasHospital = true;
+        sfx.build();
+        rebuildBaseVisuals();
+        showToast('🏥 病院を建設しました！倒れた仲間を7日以内に蘇生できます！', 'success');
+        updateHUD();
+        refreshBuildModal();
+    }
+
+    function reviveAlly(id) {
+        const ally = state.allies[id];
+        if (!ally || ally.status !== 'dead_revivable' || !state.hasHospital) return;
+        ally.status = 'alive';
+        ally.hp = ally.maxHp;
+        ally.x = 7.5 + (Math.random() - 0.5) * 3;
+        ally.z = 5.5;
+        ally.mesh.position.set(ally.x, 0, ally.z);
+        ally.mesh.visible = true;
+        sfx.revive();
+        spawnBurst(ally.x, 1.5, ally.z, 0x4ade80, 14);
+        showToast(`🏥 仲間「${ally.name}」を病院で蘇生しました！`, 'success');
+        updateHUD();
+        refreshBuildModal();
+    }
+
+    // ========================================================================
+    // 13. SAVE & LOAD (LocalStorage)
+    // ========================================================================
+    function saveGame(silent = false) {
+        try {
+            const payload = {
+                day: state.day,
+                isNight: state.isNight,
+                phaseTimer: state.phaseTimer,
+                resources: state.resources,
+                baseLevel: state.baseLevel,
+                hasTent: state.hasTent,
+                hasHospital: state.hasHospital,
+                kills: state.kills,
+                player: {
+                    hp: state.player.hp,
+                    maxHp: state.player.maxHp,
+                    x: state.player.x,
+                    z: state.player.z
+                },
+                allies: state.allies.map(a => ({
+                    x: a.x, z: a.z, hp: a.hp, status: a.status, daysLeft: a.daysLeft
+                }))
+            };
+            localStorage.setItem(SAVE_KEY, JSON.stringify(payload));
+            if (!silent) {
+                sfx.build();
+                showToast('💾 ゲームの進行状況をセーブしました！', 'success');
+            }
+        } catch (e) {
+            if (!silent) showToast('セーブに失敗しました', 'danger');
+        }
+    }
+
+    function loadGameData() {
+        try {
+            const raw = localStorage.getItem(SAVE_KEY);
+            return raw ? JSON.parse(raw) : null;
+        } catch (e) {
+            return null;
+        }
+    }
+
+    function startNewGame() {
+        sfx.init();
+        resetWorldEntities();
+
+        state.day = 1;
+        state.isNight = false;
+        state.phaseTimer = 0;
+        state.resources = { wood: 0, iron: 0, wool: 0, beef: 1 };
+        state.baseLevel = 0;
+        state.hasTent = false;
+        state.hasHospital = false;
+        state.kills = 0;
+        state.gameOver = false;
+        state.victory = false;
+        state.day100Started = false;
+        state.player.hp = 100;
+        state.player.maxHp = 100;
+        state.player.x = 0;
+        state.player.z = 8;
+        state.player.mountedHorse = null;
+
+        rebuildBaseVisuals();
+        initAllies(null);
+        spawnResourceNodes();
+        spawnDaytimeAnimals();
+
+        beginGameplayUI();
+        showToast('☀️ 1日目スタート！昼間に木や鉄を集めて拠点を発展させよう！');
+    }
+
+    function continueFromSave() {
+        const data = loadGameData();
+        if (!data) {
+            startNewGame();
+            return;
+        }
+        sfx.init();
+        resetWorldEntities();
+
+        state.day = data.day || 1;
+        state.isNight = !!data.isNight;
+        state.phaseTimer = data.phaseTimer || 0;
+        state.resources = data.resources || { wood: 0, iron: 0, wool: 0, beef: 1 };
+        state.baseLevel = data.baseLevel || 0;
+        state.hasTent = !!data.hasTent;
+        state.hasHospital = !!data.hasHospital;
+        state.kills = data.kills || 0;
+        state.gameOver = false;
+        state.victory = false;
+        state.day100Started = false;
+
+        recalcTeamStats();
+        state.player.hp = Math.min(state.player.maxHp, data.player?.hp || 100);
+        state.player.x = data.player?.x || 0;
+        state.player.z = data.player?.z || 8;
+        state.player.mountedHorse = null;
+
+        rebuildBaseVisuals();
+        initAllies(data.allies);
+        spawnResourceNodes();
+
+        if (state.day >= TOTAL_DAYS) {
+            spawnDay100Bosses();
+        } else if (state.isNight) {
+            spawnNightEnemies();
+        } else {
+            spawnDaytimeAnimals();
+        }
+
+        beginGameplayUI();
+        showToast(`💾 ${state.day}日目のセーブデータをロードしました！`, 'success');
+    }
+
+    function resetWorldEntities() {
+        [...state.animals, ...state.enemies, ...state.bosses, ...state.nodes, ...state.projectiles, ...state.shockwaves, ...state.particles]
+            .forEach(obj => { if (obj.mesh) scene.remove(obj.mesh); });
+        state.animals = [];
+        state.enemies = [];
+        state.bosses = [];
+        state.nodes = [];
+        state.projectiles = [];
+        state.shockwaves = [];
+        state.particles = [];
+        document.getElementById('boss-hud').classList.add('hidden');
+    }
+
+    function beginGameplayUI() {
+        state.running = true;
+        state.paused = false;
+        document.getElementById('title-modal').classList.add('hidden');
+        document.getElementById('end-modal').classList.add('hidden');
+        document.getElementById('hud').classList.remove('hidden');
+        document.getElementById('joystick-zone').classList.add('active-mobile');
+        updateHUD();
+    }
+
+    // ========================================================================
+    // 14. UI UPDATES, TOASTS & MODALS
+    // ========================================================================
+    function showToast(msg, type = 'info') {
+        const container = document.getElementById('toast-container');
+        const el = document.createElement('div');
+        const colors = {
+            info: 'bg-slate-900/90 border-sky-400/50 text-sky-100',
+            success: 'bg-emerald-950/90 border-emerald-400/60 text-emerald-100',
+            danger: 'bg-rose-950/90 border-rose-500/70 text-rose-100'
+        };
+        el.className = `toast-item px-4 py-2 rounded-full border text-xs sm:text-sm font-bold shadow-xl backdrop-blur-md ${colors[type] || colors.info}`;
+        el.textContent = msg;
+        container.appendChild(el);
+        setTimeout(() => el.remove(), 3300);
+    }
+
+    function updateHUD() {
+        document.getElementById('hud-day').textContent = state.day;
+
+        const phaseEl = document.getElementById('hud-phase');
+        if (state.day >= TOTAL_DAYS) {
+            phaseEl.textContent = '🩸 100日目決戦';
+            phaseEl.className = 'px-2.5 py-0.5 rounded-full text-xs font-bold bg-red-600/40 text-red-200 border border-red-400/60 animate-pulse';
+        } else if (state.isNight) {
+            phaseEl.textContent = '🌙 夜';
+            phaseEl.className = 'px-2.5 py-0.5 rounded-full text-xs font-bold bg-indigo-600/35 text-indigo-200 border border-indigo-400/50';
+        } else {
+            phaseEl.textContent = '☀️ 昼';
+            phaseEl.className = 'px-2.5 py-0.5 rounded-full text-xs font-bold bg-sky-500/25 text-sky-200 border border-sky-400/40';
+        }
+
+        document.getElementById('hud-base-name').textContent = BASE_CONFIG[state.baseLevel].name;
+        document.getElementById('badge-tent').classList.toggle('hidden', !state.hasTent);
+        document.getElementById('badge-hospital').classList.toggle('hidden', !state.hasHospital);
+
+        // Player HP
+        const hp = Math.ceil(state.player.hp);
+        document.getElementById('hud-hp-text').textContent = `${hp} / ${state.player.maxHp}`;
+        document.getElementById('hud-hp-bar').style.width = `${(state.player.hp / state.player.maxHp) * 100}%`;
+
+        // Mounted Status
+        const mounted = !!state.player.mountedHorse;
+        document.getElementById('hud-mount-badge').classList.toggle('hidden', !mounted);
+        document.getElementById('btn-mount-label').textContent = mounted ? '降馬 [R]' : '乗馬 [R]';
+
+        // Resources
+        document.getElementById('res-wood').textContent = state.resources.wood;
+        document.getElementById('res-iron').textContent = state.resources.iron;
+        document.getElementById('res-wool').textContent = state.resources.wool;
+        document.getElementById('res-beef').textContent = state.resources.beef;
+
+        // Team Alive Count (Player + Alive Allies)
+        const aliveAllies = state.allies.filter(a => a.status === 'alive').length;
+        const revivableAllies = state.allies.filter(a => a.status === 'dead_revivable').length;
+        const totalAlive = (state.player.hp > 0 ? 1 : 0) + aliveAllies;
+        document.getElementById('hud-alive-count').textContent = totalAlive;
+        document.getElementById('modal-alive-count').textContent = totalAlive;
+        document.getElementById('hud-revive-alert').classList.toggle('hidden', revivableAllies === 0);
+    }
+
+    function updateBossHUD() {
+        const b1 = state.bosses.find(b => b.id === 'kunarinaazu');
+        const b2 = state.bosses.find(b => b.id === 'kagajiosu');
+
+        const b1Hp = b1 ? Math.max(0, Math.ceil(b1.hp)) : 0;
+        const b2Hp = b2 ? Math.max(0, Math.ceil(b2.hp)) : 0;
+
+        document.getElementById('boss-kunarinaazu-hp-text').textContent = b1 ? `${b1Hp} / ${b1.maxHp}` : '撃破済！';
+        document.getElementById('boss-kunarinaazu-bar').style.width = b1 ? `${(b1Hp / b1.maxHp) * 100}%` : '0%';
+
+        document.getElementById('boss-kagajiosu-hp-text').textContent = b2 ? `${b2Hp} / ${b2.maxHp}` : '撃破済！';
+        document.getElementById('boss-kagajiosu-bar').style.width = b2 ? `${(b2Hp / b2.maxHp) * 100}%` : '0%';
+    }
+
+    function refreshBuildModal() {
+        const upTitle = document.getElementById('upgrade-title');
+        const upDesc = document.getElementById('upgrade-desc');
+        const upCost = document.getElementById('upgrade-cost');
+        const upBtn = document.getElementById('btn-upgrade-base');
+
+        if (state.baseLevel === 0) {
+            upTitle.textContent = '🏠 木の家へ進化 (Lv.2)';
+            upDesc.textContent = 'たき火から木造の家へ進化！拠点の回復力アップ＆仲間の最大HP・攻撃力が上昇します。';
+            upCost.textContent = '必要資源: 🪵 木材 15';
+            upBtn.disabled = state.resources.wood < 15;
+            upBtn.textContent = '進化させる';
+        } else if (state.baseLevel === 1) {
+            upTitle.textContent = '🏰 鉄の家へ進化 (Lv.3 最終形態)';
+            upDesc.textContent = '重厚な鉄の要塞へ進化！プレイヤーと仲間全員の攻撃力・最大HPが大幅アップします！';
+            upCost.textContent = '必要資源: 🪵 木材 20 / ⛏️ 鉄 15';
+            upBtn.disabled = (state.resources.wood < 20 || state.resources.iron < 15);
+            upBtn.textContent = '進化させる';
+        } else {
+            upTitle.textContent = '🏰 鉄の家 (最大進化済み)';
+            upDesc.textContent = '拠点は最強の「鉄の家」に到達しています！';
+            upCost.textContent = 'MAX LEVEL';
+            upBtn.disabled = true;
+            upBtn.textContent = '完了';
+        }
+
+        const tentBtn = document.getElementById('btn-build-tent');
+        tentBtn.disabled = state.hasTent || state.resources.wood < 8 || state.resources.wool < 5;
+        tentBtn.textContent = state.hasTent ? '建設済み' : '建設する';
+
+        const hospBtn = document.getElementById('btn-build-hospital');
+        hospBtn.disabled = state.hasHospital || state.resources.wood < 15 || state.resources.iron < 10 || state.resources.wool < 5;
+        hospBtn.textContent = state.hasHospital ? '建設済み' : '建設する';
+
+        // Allies List & Revival UI
+        const banner = document.getElementById('hospital-status-banner');
+        banner.textContent = state.hasHospital
+            ? '🏥 病院稼働中！倒れた仲間は残り日数が0になる前に「蘇生する」ボタンで助けられます！'
+            : '⚠️ 病院が未建設です。仲間を蘇生するには「拠点進化・建築」タブから病院を建設してください。';
+
+        const listEl = document.getElementById('allies-list');
+        listEl.innerHTML = '';
+
+        // Sort so revivable allies appear at the top!
+        const sorted = [...state.allies].sort((a, b) => {
+            const order = { dead_revivable: 0, alive: 1, dead_permanent: 2 };
+            return order[a.status] - order[b.status];
+        });
+
+        sorted.forEach(a => {
+            const card = document.createElement('div');
+            if (a.status === 'alive') {
+                card.className = 'rounded-xl p-2.5 bg-slate-900/75 border border-emerald-500/30 flex items-center justify-between text-xs';
+                card.innerHTML = `
+                    <div>
+                        <div class="font-bold text-white">⚔️ ${a.name}</div>
+                        <div class="text-emerald-300">生存 HP ${Math.ceil(a.hp)}/${a.maxHp}</div>
+                    </div>
+                    <span class="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold">活動中</span>
+                `;
+            } else if (a.status === 'dead_revivable') {
+                card.className = 'rounded-xl p-2.5 bg-rose-950/60 border border-rose-500/60 flex items-center justify-between text-xs';
+                card.innerHTML = `
+                    <div>
+                        <div class="font-bold text-rose-200">🚑 ${a.name}（蘇生待ち）</div>
+                        <div class="text-amber-300 font-bold">残り ${a.daysLeft} 日以内</div>
+                    </div>
+                    <button data-revive="${a.id}" class="revive-btn game-btn px-3 py-1.5 rounded-lg bg-rose-600 text-white font-bold" ${state.hasHospital ? '' : 'disabled'}>
+                        🏥 蘇生する
+                    </button>
+                `;
+            } else {
+                card.className = 'rounded-xl p-2.5 bg-slate-950/70 border border-slate-700/50 flex items-center justify-between text-xs opacity-55';
+                card.innerHTML = `
+                    <div>
+                        <div class="font-bold text-slate-400">🪦 ${a.name}</div>
+                        <div class="text-slate-500">7日経過・蘇生不可</div>
+                    </div>
+                    <span class="px-2 py-0.5 rounded bg-slate-800 text-slate-400">完全離脱</span>
+                `;
+            }
+            listEl.appendChild(card);
+        });
+
+        listEl.querySelectorAll('.revive-btn').forEach(btn => {
+            btn.addEventListener('click', () => reviveAlly(Number(btn.dataset.revive)));
+        });
+    }
+
+    function openBuildModal(defaultTab = 'build') {
+        if (!state.running) return;
+        state.paused = true;
+        refreshBuildModal();
+        switchModalTab(defaultTab);
+        document.getElementById('build-modal').classList.remove('hidden');
+    }
+
+    function closeBuildModal() {
+        document.getElementById('build-modal').classList.add('hidden');
+        state.paused = false;
+    }
+
+    function switchModalTab(tab) {
+        const isBuild = tab === 'build';
+        document.getElementById('panel-build').classList.toggle('hidden', !isBuild);
+        document.getElementById('panel-allies').classList.toggle('hidden', isBuild);
+        document.getElementById('tab-build').className = isBuild
+            ? 'px-4 py-1.5 rounded-xl text-sm font-bold bg-emerald-600 text-white'
+            : 'px-4 py-1.5 rounded-xl text-sm font-bold bg-slate-800 text-slate-300 hover:text-white';
+        document.getElementById('tab-allies').className = !isBuild
+            ? 'px-4 py-1.5 rounded-xl text-sm font-bold bg-rose-600 text-white'
+            : 'px-4 py-1.5 rounded-xl text-sm font-bold bg-slate-800 text-slate-300 hover:text-white';
+    }
+
+    function triggerGameOver() {
+        state.gameOver = true;
+        state.running = false;
+        showEndModal(false);
+    }
+
+    function triggerVictory() {
+        state.victory = true;
+        state.running = false;
+        sfx.victory();
+        showEndModal(true);
+    }
+
+    function showEndModal(isWin) {
+        const aliveAllies = state.allies.filter(a => a.status === 'alive').length;
+        const totalAlive = (isWin ? 1 : 0) + aliveAllies;
+
+        document.getElementById('end-icon').textContent = isWin ? '🏆' : '💀';
+        const titleEl = document.getElementById('end-title');
+        titleEl.textContent = isWin ? '100日目 完全勝利！' : 'ゲームオーバー';
+        titleEl.className = isWin
+            ? 'text-3xl font-black mb-2 text-amber-300'
+            : 'text-3xl font-black mb-2 text-rose-400';
+        document.getElementById('end-desc').textContent = isWin
+            ? '20人の絆で「クナリナーズ」と「カガジオス」を撃破しました！世界に平和が戻りました！'
+            : `${state.day}日目に力尽きてしまいました…セーブデータからやり直すか、もう一度挑戦しよう！`;
+        document.getElementById('stat-day').textContent = `${state.day} / 100日目`;
+        document.getElementById('stat-alive').textContent = `${totalAlive} / 20人`;
+        document.getElementById('stat-kills').textContent = `${state.kills}体`;
+
+        const hasSave = !!loadGameData();
+        document.getElementById('btn-end-reload').classList.toggle('hidden', !hasSave);
+        document.getElementById('end-modal').classList.remove('hidden');
+    }
+
+    // ========================================================================
+    // 15. INPUT & EVENT BINDINGS
+    // ========================================================================
+    function setupInputs() {
+        window.addEventListener('keydown', (e) => {
+            keys[e.code] = true;
+            if (!state.running) return;
+            if (e.code === 'Space') {
+                e.preventDefault();
+                performPlayerAttack();
+            } else if (e.code === 'KeyR') {
+                toggleMountHorse();
+            } else if (e.code === 'KeyE' && (state.player.mountedHorse || isNearUnmountedHorse())) {
+                toggleMountHorse();
+            } else if (e.code === 'KeyH') {
+                eatBeef();
+            } else if (e.code === 'KeyB') {
+                if (document.getElementById('build-modal').classList.contains('hidden')) openBuildModal('build');
+                else closeBuildModal();
+            }
+        });
+
+        window.addEventListener('keyup', (e) => {
+            keys[e.code] = false;
+        });
+
+        // Mouse Drag Camera & Left-Click Attack on Canvas
+        const canvas = document.getElementById('game-canvas');
+        canvas.addEventListener('mousedown', (e) => {
+            if (e.button !== 0) return;
+            sfx.init();
+            cameraCtrl.isDragging = true;
+            cameraCtrl.dragMoved = false;
+            cameraCtrl.lastX = e.clientX;
+            cameraCtrl.lastY = e.clientY;
+        });
+
+        window.addEventListener('mousemove', (e) => {
+            if (!cameraCtrl.isDragging) return;
+            const dx = e.clientX - cameraCtrl.lastX;
+            const dy = e.clientY - cameraCtrl.lastY;
+            if (Math.hypot(dx, dy) > 4) cameraCtrl.dragMoved = true;
+            cameraCtrl.yaw -= dx * 0.0065;
+            cameraCtrl.pitch = Math.max(0.22, Math.min(1.15, cameraCtrl.pitch + dy * 0.005));
+            cameraCtrl.lastX = e.clientX;
+            cameraCtrl.lastY = e.clientY;
+        });
+
+        window.addEventListener('mouseup', (e) => {
+            if (cameraCtrl.isDragging && !cameraCtrl.dragMoved && e.target === canvas) {
+                performPlayerAttack();
+            }
+            cameraCtrl.isDragging = false;
+        });
+
+        // Touch Camera Rotation on Canvas
+        let touchCamId = null;
+        canvas.addEventListener('touchstart', (e) => {
+            sfx.init();
+            if (touchCamId === null && e.changedTouches.length > 0) {
+                const t = e.changedTouches[0];
+                touchCamId = t.identifier;
+                cameraCtrl.lastX = t.clientX;
+                cameraCtrl.lastY = t.clientY;
+            }
+        }, { passive: true });
+
+        canvas.addEventListener('touchmove', (e) => {
+            for (const t of e.changedTouches) {
+                if (t.identifier === touchCamId) {
+                    const dx = t.clientX - cameraCtrl.lastX;
+                    const dy = t.clientY - cameraCtrl.lastY;
+                    cameraCtrl.yaw -= dx * 0.007;
+                    cameraCtrl.pitch = Math.max(0.22, Math.min(1.15, cameraCtrl.pitch + dy * 0.005));
+                    cameraCtrl.lastX = t.clientX;
+                    cameraCtrl.lastY = t.clientY;
+                }
+            }
+        }, { passive: true });
+
+        canvas.addEventListener('touchend', (e) => {
+            for (const t of e.changedTouches) {
+                if (t.identifier === touchCamId) touchCamId = null;
+            }
+        }, { passive: true });
+
+        // Virtual Joystick for Mobile
+        const joyZone = document.getElementById('joystick-zone');
+        const joyKnob = document.getElementById('joystick-knob');
+        let joyTouchId = null;
+
+        joyZone.addEventListener('touchstart', (e) => {
+            e.stopPropagation();
+            const t = e.changedTouches[0];
+            joyTouchId = t.identifier;
+            joystick.active = true;
+            updateJoystick(t);
+        }, { passive: true });
+
+        joyZone.addEventListener('touchmove', (e) => {
+            e.stopPropagation();
+            for (const t of e.changedTouches) {
+                if (t.identifier === joyTouchId) updateJoystick(t);
+            }
+        }, { passive: true });
+
+        joyZone.addEventListener('touchend', (e) => {
+            e.stopPropagation();
+            for (const t of e.changedTouches) {
+                if (t.identifier === joyTouchId) {
+                    joyTouchId = null;
+                    joystick.active = false;
+                    joystick.dx = 0;
+                    joystick.dy = 0;
+                    joyKnob.style.transform = 'translate(0px, 0px)';
+                }
+            }
+        }, { passive: true });
+
+        function updateJoystick(t) {
+            const rect = joyZone.getBoundingClientRect();
+            const cx = rect.left + rect.width / 2;
+            const cy = rect.top + rect.height / 2;
+            const maxR = rect.width / 2 - 14;
+            let dx = t.clientX - cx;
+            let dy = t.clientY - cy;
+            const dist = Math.hypot(dx, dy);
+            if (dist > maxR) {
+                dx = (dx / dist) * maxR;
+                dy = (dy / dist) * maxR;
+            }
+            joystick.dx = dx / maxR;
+            joystick.dy = dy / maxR;
+            joyKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+        }
+
+        // UI Button Listeners
+        document.getElementById('btn-new-game').addEventListener('click', startNewGame);
+        document.getElementById('btn-continue-game').addEventListener('click', continueFromSave);
+        document.getElementById('btn-attack').addEventListener('click', performPlayerAttack);
+        document.getElementById('btn-mount').addEventListener('click', toggleMountHorse);
+        document.getElementById('btn-eat').addEventListener('click', eatBeef);
+        document.getElementById('res-beef-btn').addEventListener('click', eatBeef);
+        document.getElementById('btn-build').addEventListener('click', () => openBuildModal('build'));
+        document.getElementById('btn-allies-quick').addEventListener('click', () => openBuildModal('allies'));
+        document.getElementById('btn-close-build').addEventListener('click', closeBuildModal);
+        document.getElementById('tab-build').addEventListener('click', () => switchModalTab('build'));
+        document.getElementById('tab-allies').addEventListener('click', () => switchModalTab('allies'));
+        document.getElementById('btn-upgrade-base').addEventListener('click', upgradeBase);
+        document.getElementById('btn-build-tent').addEventListener('click', buildTent);
+        document.getElementById('btn-build-hospital').addEventListener('click', buildHospital);
+        document.getElementById('btn-save').addEventListener('click', () => saveGame(false));
+
+        document.getElementById('btn-mute').addEventListener('click', (e) => {
+            sfx.muted = !sfx.muted;
+            e.currentTarget.textContent = sfx.muted ? '🔇' : '🔊';
+        });
+
+        document.getElementById('btn-help').addEventListener('click', () => {
+            state.paused = true;
+            document.getElementById('help-modal').classList.remove('hidden');
+        });
+        const closeHelp = () => {
+            document.getElementById('help-modal').classList.add('hidden');
+            state.paused = false;
+        };
+        document.getElementById('btn-close-help').addEventListener('click', closeHelp);
+        document.getElementById('btn-close-help-ok').addEventListener('click', closeHelp);
+
+        // Debug / Fast-Forward Buttons
+        document.getElementById('btn-next-day').addEventListener('click', () => {
+            if (!state.running || state.day >= TOTAL_DAYS) return;
+            advanceToNextMorning(false);
+        });
+
+        document.getElementById('btn-warp-99').addEventListener('click', () => {
+            if (!state.running || state.day >= 99) return;
+            state.day = 98;
+            // Provide a fair preparation supply if low so player can build Iron House / Hospital before Day 100
+            state.resources.wood = Math.max(state.resources.wood, 45);
+            state.resources.iron = Math.max(state.resources.iron, 30);
+            state.resources.wool = Math.max(state.resources.wool, 12);
+            state.resources.beef = Math.max(state.resources.beef, 5);
+            advanceToNextMorning(true);
+            showToast('⚡ 99日目の朝へワープ！資源を支給しました。最終決戦へ備えよう！', 'success');
+        });
+
+        document.getElementById('btn-end-reload').addEventListener('click', continueFromSave);
+        document.getElementById('btn-end-new').addEventListener('click', startNewGame);
+    }
+
+    // ========================================================================
+    // 16. ANIMATION LOOP & WINDOW ONLOAD
+    // ========================================================================
+    function animate() {
+        requestAnimationFrame(animate);
+        const dt = Math.min(0.05, clock.getDelta());
+        if (state.running) {
+            updateGame(dt);
+        } else {
+            // Gentle cinematic orbit on Title Screen
+            const t = performance.now() * 0.00025;
+            camera.position.set(Math.sin(t) * 24, 12, Math.cos(t) * 24);
+            camera.lookAt(0, 2, 0);
+        }
+        renderer.render(scene, camera);
+    }
+
+    window.onload = function () {
+        initThree();
+        rebuildBaseVisuals();
+        spawnResourceNodes();
+        setupInputs();
+
+        // Check for existing save data
+        const existingSave = loadGameData();
+        if (existingSave) {
+            document.getElementById('save-day-preview').textContent = existingSave.day || 1;
+            document.getElementById('btn-continue-game').classList.remove('hidden');
+        }
+
+        // Start animation loop
+        animate();
+    };
+})();
+</script>
+</body>
+</html>
